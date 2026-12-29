@@ -1,0 +1,154 @@
+name: Tizen 10.0 Build
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  # Keep untrusted code on the read-only pull_request event. Never use pull_request_target here.
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "tizen/**"
+      - "scripts/tizen/**"
+      - ".github/workflows/tizen-build.yml"
+      - "lib/**"
+      - "pubspec.*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TIZEN_SDK_URL: "https://download.tizen.org/sdk/Installer/tizen-sdk_10.0/web-cli_Tizen_SDK_10.0_ubuntu-64.bin"
+
+jobs:
+  build-tizen-tpk:
+    name: Build Tizen 10.0 TV (.tpk)
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 8.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install Tizen SDK system dependencies
+        run: |
+          sudo add-apt-repository -y ppa:deadsnakes/ppa
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libncurses5 python3.8 libpython3.8 gettext \
+            libkf5itemmodels5 libkf5kiowidgets5 libkchart2 \
+            dbus-x11 gnome-keyring
+
+      - name: Install Tizen SDK 10.0 CLI
+        run: |
+          curl -fsSL "$TIZEN_SDK_URL" -o "$RUNNER_TEMP/tizen-install.bin"
+          chmod +x "$RUNNER_TEMP/tizen-install.bin"
+          "$RUNNER_TEMP/tizen-install.bin" --accept-license "$HOME/tizen-studio"
+          rm -f "$RUNNER_TEMP/tizen-install.bin"
+
+      - name: Install Tizen SDK packages
+        run: |
+          PM="$HOME/tizen-studio/package-manager/package-manager-cli.bin"
+          "$PM" install \
+            NativeToolchain-Gcc-9.2 \
+            IOT-Headed-6.0-NativeAppDevelopment-CLI \
+            IOT-Headed-6.5-NativeAppDevelopment-CLI
+          # Attempt Tizen 10.0 native rootstrap; warn if the CLI repository index
+          # does not expose this package name on headless runners.
+          if ! "$PM" install TIZEN-10.0-NativeAppDevelopment-CLI; then
+            echo "::warning::TIZEN-10.0-NativeAppDevelopment-CLI was unavailable; continuing with IOT-Headed 6.0/6.5 packages."
+          fi
+
+      - name: Checkout flutter-tizen (3.50.1-tizen.1.0.2)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: flutter-tizen/flutter-tizen
+          ref: c4ba92f671c599550d677777cde50c43fa4bfe44
+          path: flutter-tizen
+          persist-credentials: false
+
+      - name: Configure flutter-tizen and Tizen CLI environment
+        run: |
+          echo "$GITHUB_WORKSPACE/flutter-tizen/bin" >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE/flutter-tizen/flutter/bin" >> "$GITHUB_PATH"
+          echo "$HOME/tizen-studio/tools" >> "$GITHUB_PATH"
+          echo "$HOME/tizen-studio/tools/ide/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$GITHUB_WORKSPACE/flutter-tizen/flutter" >> "$GITHUB_ENV"
+
+      - name: Cache Pub dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-tizen-pub-v1-${{ hashFiles('**/pubspec.yaml', '**/pubspec.lock') }}
+
+      - name: Fetch dependencies with flutter-tizen
+        run: flutter-tizen pub get
+
+      - name: Analyze Dart code
+        run: flutter-tizen analyze --no-pub
+
+      - name: Run Tizen unit tests
+        run: |
+          tizen_tests=()
+          for f in \
+            test/utils/platform_detector_test.dart \
+            test/mpv/player_tizen_test.dart \
+            test/services/tizen_subtitle_parser_test.dart \
+            test/screens/video_player/tv_background_suspend_policy_test.dart \
+            test/services/tizen_playback_profile_test.dart \
+            test/focus/transport_keys_test.dart; do
+            if [ -f "$f" ]; then
+              tizen_tests+=("$f")
+            fi
+          done
+          if [ "${#tizen_tests[@]}" -gt 0 ]; then
+            flutter-tizen test "${tizen_tests[@]}"
+          else
+            echo "::warning::No Tizen-specific unit test files found yet."
+          fi
+
+      - name: Validate Tizen manifest and scripts
+        run: |
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('tizen/tizen-manifest.xml'); ET.parse('tizen/Runner.csproj')"
+          bash -n scripts/tizen/build_tpk.sh scripts/tizen/sign_and_install.sh
+
+      # Creates an ephemeral CI-only certificate so `flutter-tizen build tpk`
+      # succeeds without secrets. The resulting .tpk MUST be re-signed locally
+      # with your personal Samsung Distributor certificate (containing your TV
+      # DUID) using scripts/tizen/sign_and_install.sh before sideloading.
+      - name: Create ephemeral CI signing certificate
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            echo tizen | gnome-keyring-daemon --unlock >/dev/null
+            tizen certificate -a tizen -p tizen -f tizen
+            tizen security-profiles add \
+              -n tizen \
+              -a "$HOME/tizen-studio-data/keystore/author/tizen.p12" \
+              -p tizen
+          '
+
+      - name: Build Tizen 10.0 TV .tpk
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            echo tizen | gnome-keyring-daemon --unlock >/dev/null
+            bash scripts/tizen/build_tpk.sh --no-pub --release --security-profile tizen
+          '
+
+      - name: Upload TPK artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: plezy-tizen-10-arm-tpk
+          path: build/tizen/tpk/*.tpk
+          if-no-files-found: error
+          retention-days: 14

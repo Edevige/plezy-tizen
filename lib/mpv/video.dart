@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/tizen_subtitle_overlay.dart';
 import 'models.dart';
+import 'player/platform/player_tizen.dart';
 import 'player/player.dart';
 import 'player/video_rect_support.dart';
 
@@ -115,6 +117,7 @@ class _VideoState extends State<Video> {
 
   @override
   Widget build(BuildContext context) {
+    final player = widget.player;
     return ColoredBox(
       color: _hasFirstFrame ? Colors.transparent : widget.backgroundColor,
       child: Stack(
@@ -122,6 +125,9 @@ class _VideoState extends State<Video> {
         children: [
           // Video rendering area
           _buildVideoSurface(),
+
+          // Flutter subtitle overlay for Tizen AVPlay and external sidecars
+          if (player is PlayerTizen) TizenSubtitleOverlay(player: player),
 
           // Controls overlay
           if (widget.controls != null) widget.controls!(context),
@@ -131,7 +137,11 @@ class _VideoState extends State<Video> {
   }
 
   Widget _buildVideoSurface() {
-    if (widget.player is VideoRectSupport) {
+    final player = widget.player;
+    if (player is PlayerTizen) {
+      return player.buildVideoSurface();
+    }
+    if (player is VideoRectSupport) {
       return LayoutBuilder(
         builder: (context, constraints) {
           WidgetsBinding.instance.addPostFrameCallback((_) {

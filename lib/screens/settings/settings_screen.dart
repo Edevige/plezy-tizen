@@ -227,7 +227,7 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
 
                   _buildConnectionsSection(sheetContext),
 
-                  if (!PlatformDetector.isAppleTV()) _buildDownloadsSection(),
+                  if (!PlatformDetector.isAppleTV() && !PlatformDetector.isTizen()) _buildDownloadsSection(),
 
                   if (_keyboardShortcutsSupported || PlatformDetector.shouldActAsRemoteHost(sheetContext))
                     _buildControlsSection(sheetContext),
@@ -332,8 +332,9 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
     return Consumer<SeerrAccountProvider>(
       builder: (context, seerr, _) {
         final connectedNames = <String>[
-          for (final info in TrackerServiceInfo.all)
-            if (info.isConnected(context)) info.displayName,
+          if (!PlatformDetector.isTizen())
+            for (final info in TrackerServiceInfo.all)
+              if (info.isConnected(context)) info.displayName,
           if (seerr.isConnected) t.services.names.seerr,
         ];
         final subtitle = connectedNames.isEmpty ? t.settings.servicesDescription : connectedNames.join(' · ');

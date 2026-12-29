@@ -7,11 +7,12 @@ import '../../media/live_tv_support.dart';
 /// one would discard its capture buffer and time-shift position.
 bool shouldSuspendPlayerForTvBackground({
   required bool isAndroid,
+  bool isTizen = false,
   required bool isTv,
   required bool isLive,
   required bool alreadySuspended,
 }) {
-  return isAndroid && isTv && !isLive && !alreadySuspended;
+  return (isAndroid || isTizen) && isTv && !isLive && !alreadySuspended;
 }
 
 /// Whether the current TV live session must be closed before suspension.

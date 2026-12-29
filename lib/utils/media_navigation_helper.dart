@@ -21,7 +21,9 @@ import 'catalog_navigation_helper.dart';
 import 'dialogs.dart';
 import 'formatters.dart';
 import 'music_navigation.dart';
+import 'platform_detector.dart';
 import 'plex_library_section_utils.dart';
+import 'snackbar_helper.dart';
 import 'video_player_navigation.dart';
 
 /// Result of media navigation indicating what action was taken
@@ -265,14 +267,26 @@ Future<MediaNavigationResult> navigateToMediaItem(
       return MediaNavigationResult.navigated;
 
     case MediaKind.artist:
+      if (PlatformDetector.isTizen()) {
+        showAppSnackBar(context, t.messages.musicNotSupported);
+        return MediaNavigationResult.navigated;
+      }
       await navigateToArtist(context, mi);
       return MediaNavigationResult.navigated;
 
     case MediaKind.album:
+      if (PlatformDetector.isTizen()) {
+        showAppSnackBar(context, t.messages.musicNotSupported);
+        return MediaNavigationResult.navigated;
+      }
       await navigateToAlbum(context, mi, isOffline: isOffline);
       return MediaNavigationResult.navigated;
 
     case MediaKind.track:
+      if (PlatformDetector.isTizen()) {
+        showAppSnackBar(context, t.messages.musicNotSupported);
+        return MediaNavigationResult.navigated;
+      }
       // Tracks start playback in their album queue instead of opening a
       // detail surface.
       await playTrackWithAlbumContext(context, mi);

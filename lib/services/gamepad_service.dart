@@ -265,6 +265,7 @@ class GamepadService with WindowListener {
   static bool get _isDesktop => PlatformDetector.isDesktopOS();
 
   void start() async {
+    if (PlatformDetector.isTizen()) return;
     appLogger.i('GamepadService: Starting on ${Platform.operatingSystem}');
 
     try {

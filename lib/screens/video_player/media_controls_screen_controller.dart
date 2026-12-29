@@ -87,7 +87,8 @@ class MediaControlsScreenController {
   /// backgrounded on Android TV.
   bool get suspendedForTvBackground => _suspendedForTvBackground;
 
-  bool get shouldSuspendForTvBackground => Platform.isAndroid && PlatformDetector.isTV() && !_shouldSkipForPip();
+  bool get shouldSuspendForTvBackground =>
+      (Platform.isAndroid || PlatformDetector.isTizen()) && PlatformDetector.isTV() && !_shouldSkipForPip();
 
   Future<void> suspendForTvBackground(String reason) async {
     if (!shouldSuspendForTvBackground) return;

@@ -15,6 +15,7 @@ import 'package:flutter/services.dart'
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
+import '../focus/transport_keys.dart';
 import '../i18n/strings.g.dart';
 import '../services/app_exit_service.dart';
 import '../services/tvos_system_navigation_service.dart';
@@ -1559,6 +1560,12 @@ class _MainScreenState extends State<MainScreen>
       return KeyEventResult.handled;
     }
 
+    if (PlatformDetector.isTizen()) {
+      _lastBackPressAt = null;
+      unawaited(_showTizenExitConfirmation());
+      return KeyEventResult.handled;
+    }
+
     final now = DateTime.now();
     final lastBackPressAt = _lastBackPressAt;
     if (lastBackPressAt != null && now.difference(lastBackPressAt) < _backExitWindow) {
@@ -1578,6 +1585,31 @@ class _MainScreenState extends State<MainScreen>
     return KeyEventResult.handled;
   }
 
+  bool _tizenExitDialogOpen = false;
+
+  Future<void> _showTizenExitConfirmation() async {
+    if (!mounted || _tizenExitDialogOpen) return;
+    _tizenExitDialogOpen = true;
+    try {
+      final shouldExit = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(t.common.exitConfirmTitle),
+          content: Text(t.common.exitConfirmMessage),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.common.cancel)),
+            FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.common.exit)),
+          ],
+        ),
+      );
+      if (shouldExit == true && mounted) {
+        unawaited(AppExitService.requestExit());
+      }
+    } finally {
+      _tizenExitDialogOpen = false;
+    }
+  }
+
   KeyEventResult _handleMainBackKeyAction(KeyEvent event) {
     if (!event.logicalKey.isBackKey) return KeyEventResult.ignored;
 
@@ -1585,17 +1617,17 @@ class _MainScreenState extends State<MainScreen>
       return KeyEventResult.handled;
     }
 
-    // AppleTV: KeyDown does the work, KeyUp is consumed silently. See the
-    // matching comment in handleBackKeyAction for why the suppressor pattern
-    // doesn't fit here.
-    if (PlatformDetector.isAppleTV() && event is KeyDownEvent) {
+    // AppleTV and Tizen: KeyDown does the work, KeyUp is consumed silently.
+    // On Tizen, `FlutterTizenView::OnKey` latches `backkey_handled_` on
+    // key-down to suppress automatic `PopRoute()` on key-up.
+    if ((PlatformDetector.isAppleTV() || PlatformDetector.isTizen()) && event is KeyDownEvent) {
       final result = _handleMainBack();
       if (result == KeyEventResult.handled) {
         BackKeyCoordinator.markHandled();
       }
       return result;
     }
-    if (PlatformDetector.isAppleTV() && event is KeyUpEvent) {
+    if ((PlatformDetector.isAppleTV() || PlatformDetector.isTizen()) && event is KeyUpEvent) {
       return KeyEventResult.handled;
     }
 
@@ -1615,6 +1647,14 @@ class _MainScreenState extends State<MainScreen>
   KeyEventResult _handleBackKey(KeyEvent event) {
     if (ModalRoute.of(context)?.isCurrent != true) {
       return KeyEventResult.ignored;
+    }
+
+    if (PlatformDetector.isTizen() && isTizenExitKey(event)) {
+      if (event is KeyDownEvent) {
+        BackKeyCoordinator.markHandled();
+        unawaited(_showTizenExitConfirmation());
+      }
+      return KeyEventResult.handled;
     }
 
     if (_suppressBackAfterPop && event.logicalKey.isBackKey) {

@@ -265,6 +265,33 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
     // Android's own MediaSession, whose fixed 15-second fast-forward re-enters
     // the screen once per auto-repeat and drags the playhead minutes away
     // (#1375). Only the initial press acts — the repeats are the same press.
+    if (isMediaStopKey(event.logicalKey) || (PlatformDetector.isTizen() && isTizenExitKey(event))) {
+      if (event is KeyDownEvent) {
+        widget.onBack?.call();
+      }
+      return KeyEventResult.handled;
+    }
+
+    final channelDirection = classifyChannelKey(event.logicalKey);
+    if (channelDirection != null) {
+      if (_showControls && event.isActionable) {
+        _restartHideTimerForCurrentPlaybackState();
+      }
+      if (event is KeyDownEvent && widget.canControl) {
+        final forward = channelDirection == MediaSeekDirection.forward;
+        if (_chapters.isNotEmpty) {
+          _seekToChapterWithFeedback(forward: forward);
+        } else if (forward && widget.onNext != null) {
+          widget.onNext!();
+        } else if (!forward && widget.onPrevious != null) {
+          widget.onPrevious!();
+        } else {
+          _seekByWithFeedback(Duration(seconds: forward ? _seekTimeSmall : -_seekTimeSmall));
+        }
+      }
+      return KeyEventResult.handled;
+    }
+
     final seekDirection = classifyPlayerSkipKey(event.logicalKey);
     if (seekDirection != null) {
       // Same chrome treatment every other key reaching here gets: a visible

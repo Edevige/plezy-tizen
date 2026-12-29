@@ -38,6 +38,7 @@ import '../utils/codec_utils.dart';
 import '../utils/connectivity_link_type.dart';
 import '../utils/global_key_utils.dart';
 import '../utils/error_message_utils.dart';
+import '../utils/platform_detector.dart';
 import '../utils/storage_failure.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
@@ -111,6 +112,7 @@ bool isRelocatedRootTaskDirectory({
 }
 
 const bool _tvosBuild = bool.fromEnvironment('TVOS_BUILD');
+const bool _tizenBuild = bool.fromEnvironment('TIZEN_BUILD');
 
 class _DownloadContext {
   final MediaItem metadata;
@@ -240,14 +242,16 @@ class DownloadManagerService {
   int _consecutiveQueueFailures = 0;
   static const _maxConsecutiveFailures = 3;
 
-  static bool get platformDownloadsSupported => downloadsSupportedFor(tvosBuild: _tvosBuild);
+  static bool get platformDownloadsSupported =>
+      downloadsSupportedFor(tvosBuild: _tvosBuild, tizenBuild: _tizenBuild || PlatformDetector.isTizen());
 
   @visibleForTesting
-  static bool downloadsSupportedFor({required bool tvosBuild}) => !tvosBuild;
+  static bool downloadsSupportedFor({required bool tvosBuild, bool tizenBuild = false}) => !tvosBuild && !tizenBuild;
 
   /// Cancels native work and discards resumable partial files so startup can
   /// recover enough space to reopen the application database.
   static Future<void> discardInterruptedNativeDownloadsAfterStorageFailure() async {
+    if (!platformDownloadsSupported) return;
     final downloader = FileDownloader();
     try {
       await downloader.reset(group: _downloadGroup);

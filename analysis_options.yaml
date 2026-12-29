@@ -11,6 +11,7 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    - tizen/**
     # Nested git worktrees (other branches' full checkouts), when present.
     - worktrees/**
 

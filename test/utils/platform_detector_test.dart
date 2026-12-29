@@ -204,4 +204,57 @@ void main() {
       expect(await isTabletAt(tester, const Size(600, 960), 2), isTrue, reason: 'small tablet at the 7-inch edge');
     });
   });
+
+  group('isTizen', () {
+    test('defaults to false on non-Tizen hosts', () {
+      expect(PlatformDetector.isTizen(), isFalse);
+    });
+
+    test('enables TV mode and disables desktop/unsupported capabilities when overridden true', () {
+      TvDetectionService.debugSetTizenOverride(true);
+      PlatformDetector.debugSetIsDesktopOSOverride(null);
+
+      expect(PlatformDetector.isTizen(), isTrue);
+      expect(PlatformDetector.isTV(), isTrue);
+      expect(PlatformDetector.isTVDevice(), isTrue);
+      expect(PlatformDetector.isDesktopOS(), isFalse);
+      expect(PlatformDetector.supportsExternalPlayers(), isFalse);
+      expect(PlatformDetector.supportsAudioPassthrough(), isFalse);
+      expect(PlatformDetector.supportsPictureInPicture(), isFalse);
+    });
+
+    test('debugReset clears Tizen override', () {
+      TvDetectionService.debugSetTizenOverride(true);
+      expect(PlatformDetector.isTizen(), isTrue);
+
+      TvDetectionService.debugReset();
+      expect(PlatformDetector.isTizen(), isFalse);
+      expect(PlatformDetector.isTV(), isFalse);
+    });
+
+    test('explicitly false override disables Tizen detection', () {
+      TvDetectionService.debugSetTizenOverride(false);
+      expect(PlatformDetector.isTizen(), isFalse);
+    });
+
+    test('isTizen(true) takes precedence over AppleTV(false) and DesktopOS(true) overrides', () {
+      TvDetectionService.debugSetTizenOverride(true);
+      TvDetectionService.debugSetAppleTVOverride(false);
+      PlatformDetector.debugSetIsDesktopOSOverride(true);
+
+      expect(PlatformDetector.isTizen(), isTrue);
+      expect(PlatformDetector.isTV(), isTrue);
+      expect(PlatformDetector.isTVDevice(), isTrue);
+      expect(PlatformDetector.isDesktopOS(), isFalse);
+    });
+
+    test('debugReset clears _debugIsDesktopOSOverride', () {
+      final baseline = PlatformDetector.isDesktopOS();
+      PlatformDetector.debugSetIsDesktopOSOverride(!baseline);
+      expect(PlatformDetector.isDesktopOS(), !baseline);
+
+      TvDetectionService.debugReset();
+      expect(PlatformDetector.isDesktopOS(), baseline);
+    });
+  });
 }

@@ -350,6 +350,15 @@ class Translations$common$en {
 	/// en: 'Press back again to exit'
 	String get pressBackAgainToExit => 'Press back again to exit';
 
+	/// en: 'Exit Plezy?'
+	String get exitConfirmTitle => 'Exit Plezy?';
+
+	/// en: 'Are you sure you want to exit the app?'
+	String get exitConfirmMessage => 'Are you sure you want to exit the app?';
+
+	/// en: 'Exit'
+	String get exit => 'Exit';
+
 	late final Translations$common$ratingSource$en ratingSource = Translations$common$ratingSource$en.internal(_root);
 
 	/// en: 'N/A'
@@ -770,6 +779,21 @@ class Translations$settings$en {
 	/// en: 'Always accepted'
 	String get videoCodecsAlwaysAccepted => 'Always accepted';
 
+	/// en: 'Playback Mode'
+	String get tizenPlaybackMode => 'Playback Mode';
+
+	/// en: 'Control Direct Play and server transcoding on Samsung TV'
+	String get tizenPlaybackModeDescription => 'Control Direct Play and server transcoding on Samsung TV';
+
+	/// en: 'Auto (S90F Profile)'
+	String get tizenPlaybackModeAuto => 'Auto (S90F Profile)';
+
+	/// en: 'Force Direct Play'
+	String get tizenPlaybackModeForceDirectPlay => 'Force Direct Play';
+
+	/// en: 'Force Transcode'
+	String get tizenPlaybackModeForceTranscode => 'Force Transcode';
+
 	/// en: 'Music Quality'
 	String get musicQualityTitle => 'Music Quality';
 
@@ -778,6 +802,12 @@ class Translations$settings$en {
 
 	/// en: 'Customize subtitle appearance'
 	String get subtitleStylingDescription => 'Customize subtitle appearance';
+
+	/// en: 'Burn in complex subtitles (ASS/PGS)'
+	String get tizenBurnComplexSubtitles => 'Burn in complex subtitles (ASS/PGS)';
+
+	/// en: 'Transcode embedded ASS, SSA, and image subtitles into the video stream'
+	String get tizenBurnComplexSubtitlesDescription => 'Transcode embedded ASS, SSA, and image subtitles into the video stream';
 
 	/// en: 'Small Skip Duration'
 	String get smallSkipDuration => 'Small Skip Duration';
@@ -8217,6 +8247,9 @@ extension on Translations {
 			'common.fullscreen' => 'Fullscreen',
 			'common.exitFullscreen' => 'Exit fullscreen',
 			'common.pressBackAgainToExit' => 'Press back again to exit',
+			'common.exitConfirmTitle' => 'Exit Plezy?',
+			'common.exitConfirmMessage' => 'Are you sure you want to exit the app?',
+			'common.exit' => 'Exit',
 			'common.ratingSource.critic' => 'Critics',
 			'common.ratingSource.audience' => 'Audience',
 			'common.ratingSource.imdb' => 'IMDb',
@@ -8374,9 +8407,16 @@ extension on Translations {
 			'settings.videoCodecs' => 'Video Codecs',
 			'settings.videoCodecsDescription' => 'Unchecked codecs are transcoded by the server',
 			'settings.videoCodecsAlwaysAccepted' => 'Always accepted',
+			'settings.tizenPlaybackMode' => 'Playback Mode',
+			'settings.tizenPlaybackModeDescription' => 'Control Direct Play and server transcoding on Samsung TV',
+			'settings.tizenPlaybackModeAuto' => 'Auto (S90F Profile)',
+			'settings.tizenPlaybackModeForceDirectPlay' => 'Force Direct Play',
+			'settings.tizenPlaybackModeForceTranscode' => 'Force Transcode',
 			'settings.musicQualityTitle' => 'Music Quality',
 			'settings.subtitleStyling' => 'Subtitle Styling',
 			'settings.subtitleStylingDescription' => 'Customize subtitle appearance',
+			'settings.tizenBurnComplexSubtitles' => 'Burn in complex subtitles (ASS/PGS)',
+			'settings.tizenBurnComplexSubtitlesDescription' => 'Transcode embedded ASS, SSA, and image subtitles into the video stream',
 			'settings.smallSkipDuration' => 'Small Skip Duration',
 			'settings.largeSkipDuration' => 'Large Skip Duration',
 			'settings.rewindOnResume' => 'Rewind on Resume',
@@ -8624,6 +8664,8 @@ extension on Translations {
 			'themeEditor.editCustomDescription' => 'Choose every color yourself',
 			'themeEditor.locked' => 'Unlock with the Theme & Icon Pack',
 			'themeEditor.savedLocked' => 'Saved — unlocks with the Theme & Icon Pack',
+			_ => null,
+		} ?? switch (path) {
 			'themeEditor.title' => 'Custom Theme',
 			'themeEditor.startFrom' => 'Start from',
 			'themeEditor.startFromDescription' => 'Copy all colors from another theme',
@@ -8634,8 +8676,6 @@ extension on Translations {
 			'themeEditor.slots.outline' => 'Outline',
 			'themeEditor.slots.text' => 'Text',
 			'themeEditor.slots.textMuted' => 'Secondary text',
-			_ => null,
-		} ?? switch (path) {
 			'themeEditor.slots.accent' => 'Accent',
 			'themeEditor.opacity' => 'Opacity',
 			'themeEditor.hexHint' => '#RRGGBB or #AARRGGBB',
@@ -9138,6 +9178,8 @@ extension on Translations {
 			'profiles.borrowLoadFailed' => 'Available connections could not be loaded. Try again.',
 			'profiles.borrowFromProfile' => ({required Object displayName}) => 'From ${displayName}',
 			'profiles.borrowConnectionBorrowed' => 'Connection borrowed.',
+			_ => null,
+		} ?? switch (path) {
 			'profiles.borrowFailed' => 'Failed to borrow connection.',
 			'profiles.incorrectPin' => 'Incorrect PIN.',
 			'profiles.incorrectPinTryAgain' => 'Incorrect PIN. Please try again.',
@@ -9148,8 +9190,6 @@ extension on Translations {
 			'profiles.profileNameHint' => 'e.g. Guests, Kids, Family Room',
 			'profiles.pinProtectionOptional' => 'PIN protection (optional)',
 			'profiles.pinExplain' => '4-digit PIN required to switch profiles.',
-			_ => null,
-		} ?? switch (path) {
 			'profiles.continueButton' => 'Continue',
 			'profiles.pinsDontMatch' => 'PINs don\'t match',
 			'profiles.tokenIdentityMismatch' => 'The Plex profile token resolved to an unexpected server',
@@ -9652,6 +9692,8 @@ extension on Translations {
 			'liveTv.recordingTargetMissing' => 'Couldn\'t determine recording library',
 			'liveTv.recordNotAvailable' => 'Recording not available for this program',
 			'liveTv.recordingCancelled' => 'Recording canceled',
+			_ => null,
+		} ?? switch (path) {
 			'liveTv.recordingRuleDeleted' => 'Recording rule deleted',
 			'liveTv.processRecordingRules' => 'Re-evaluate rules',
 			'liveTv.recordingInProgress' => 'Recording now',
@@ -9662,8 +9704,6 @@ extension on Translations {
 			'liveTv.guideReloadRequested' => 'Guide refresh requested',
 			'liveTv.guideReloadFailed' => 'Couldn\'t refresh the guide',
 			'liveTv.rulesProcessRequested' => 'Rule re-evaluation requested',
-			_ => null,
-		} ?? switch (path) {
 			'liveTv.rulesProcessFailed' => 'Couldn\'t re-evaluate recording rules',
 			'liveTv.recordShow' => 'Record show',
 			'liveTv.recordSettings.startEarly' => 'Start early (seconds)',
@@ -10166,6 +10206,8 @@ extension on Translations {
 			'performanceOverlay.avSync' => 'A/V Sync',
 			'performanceOverlay.dropped' => 'Dropped',
 			'performanceOverlay.dvRpus' => 'DV RPUs',
+			_ => null,
+		} ?? switch (path) {
 			'performanceOverlay.dvRpuAverage' => 'DV RPU Avg',
 			'performanceOverlay.dvSampleAverage' => 'DV Sample Avg',
 			'performanceOverlay.maxLuma' => 'Max Luma',
@@ -10176,8 +10218,6 @@ extension on Translations {
 			'performanceOverlay.cacheLimit' => 'Cache Limit',
 			'performanceOverlay.speed' => 'Speed',
 			'performanceOverlay.player' => 'Player',
-			_ => null,
-		} ?? switch (path) {
 			'performanceOverlay.playMethod' => 'Play Method',
 			'performanceOverlay.memory' => 'Memory',
 			'performanceOverlay.uiFps' => 'UI FPS',

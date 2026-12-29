@@ -75,14 +75,12 @@ KeyEventResult handleBackKeyAction(KeyEvent event, VoidCallback onBack) {
     return KeyEventResult.handled;
   }
 
-  // AppleTV back (Siri Remote Menu via engine-synthesized escape): run onBack
-  // on KeyDown only; consume KeyUp silently. Some engine paths report Menu as
-  // a non-keyboard device, but the same down-only handling is still required.
-  // No suppressor arming is needed here: onBack typically calls
-  // Navigator.pop, swapping the focus tree before the matching KeyUp is
-  // dispatched — but the orphaned KeyUp lands on the new chain, where this
-  // same branch consumes it silently.
-  if (PlatformDetector.isAppleTV()) {
+  // AppleTV back (Siri Remote Menu via engine-synthesized escape) and Tizen
+  // back (`XF86Back`, mapped to escape by flutter-tizen/embedder): run onBack
+  // on KeyDown only and consume KeyUp silently. On Tizen, `FlutterTizenView::OnKey`
+  // latches `backkey_handled_` on key-down to suppress its automatic `PopRoute()`
+  // fallback on key-up, preventing premature double-pops.
+  if (PlatformDetector.isAppleTV() || PlatformDetector.isTizen()) {
     if (event is KeyDownEvent) {
       BackKeyCoordinator.markHandled();
       onBack();
@@ -272,7 +270,7 @@ class BackKeySuppressorObserver extends NavigatorObserver {
     // KeyDown+KeyUp in a single recognizer Began callback, so didPop fires
     // squarely inside the window where BackKeyPressTracker.isBackKeyDown is
     // true.)
-    if (PlatformDetector.isAppleTV()) return;
+    if (PlatformDetector.isAppleTV() || PlatformDetector.isTizen()) return;
     if (BackKeyPressTracker.isBackKeyDown) {
       BackKeyUpSuppressor.suppressBackUntilKeyUp();
     }

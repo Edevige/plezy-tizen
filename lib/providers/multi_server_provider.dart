@@ -11,6 +11,7 @@ import '../services/plex_client.dart';
 import '../services/data_aggregation_service.dart';
 import '../services/multi_server_manager.dart';
 import '../utils/app_logger.dart';
+import '../utils/platform_detector.dart';
 
 /// Cached info about a DVR-enabled server
 class LiveTvServerInfo {
@@ -33,7 +34,7 @@ class MultiServerProvider extends ChangeNotifier with DisposableChangeNotifierMi
 
   /// Whether any connected server has Live TV / DVR
   bool _hasLiveTv = false;
-  bool get hasLiveTv => _hasLiveTv;
+  bool get hasLiveTv => !PlatformDetector.isTizen() && _hasLiveTv;
 
   /// Info about servers with DVR capability
   final List<LiveTvServerInfo> _liveTvServers = [];
@@ -294,7 +295,7 @@ class MultiServerProvider extends ChangeNotifier with DisposableChangeNotifierMi
   /// flat channel list per server (synthesized into one [LiveTvServerInfo]
   /// whose backend-derived `dvrKey` keeps the UI's per-DVR identity stable).
   Future<void> checkLiveTvAvailability() async {
-    if (isDisposed) return;
+    if (isDisposed || PlatformDetector.isTizen()) return;
     final generation = ++_liveTvCheckGeneration;
     final newLiveTvServers = <LiveTvServerInfo>[];
     final newProbes = <String, ({MediaServerClient client, Object authentication})>{};

@@ -19,6 +19,7 @@ import '../utils/app_logger.dart';
 import '../utils/serial_future_queue.dart';
 import '../utils/global_key_utils.dart';
 import '../utils/content_utils.dart';
+import '../utils/platform_detector.dart';
 
 part 'app_database.g.dart';
 
@@ -94,7 +95,11 @@ class AppDatabase extends _$AppDatabase {
     if (!await file.parent.exists()) {
       await file.parent.create(recursive: true);
     }
-    if (databaseFile == null && !Platform.isAndroid && !Platform.isIOS && !await file.exists()) {
+    if (databaseFile == null &&
+        !Platform.isAndroid &&
+        !Platform.isIOS &&
+        !PlatformDetector.isTizen() &&
+        !await file.exists()) {
       await migrateLegacyDesktopDatabase(target: file);
     }
 
@@ -1448,6 +1453,11 @@ Future<void> _removeOrphanedDatabaseSidecars(File databaseFile) async {
   }
 }
 
+// Note: sqlite3 3.5.0 (required by drift 2.34.2) removed package:sqlite3/open.dart
+// and uses Dart build hooks instead, bundling libsqlite3.arm.linux.so automatically.
+// If Tizen 10.0 armel requires the system library instead, configure
+// hooks.user_defines.sqlite3 (`source: system`, `name_linux: /usr/lib/libsqlite3.so.0`)
+// for Tizen builds only.
 QueryExecutor _createNativeDatabase(File file) {
   return NativeDatabase.createInBackground(
     file,

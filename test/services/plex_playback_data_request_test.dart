@@ -20,6 +20,7 @@ import 'package:plezy/services/playback_initialization_types.dart';
 import 'package:plezy/services/plex_api_cache.dart';
 import 'package:plezy/services/plex_client.dart';
 import 'package:plezy/utils/active_client_scope.dart';
+import 'package:plezy/utils/platform_detector.dart';
 
 import '../test_helpers/backend_client_fixtures.dart';
 import '../test_helpers/media_items.dart';
@@ -2204,6 +2205,129 @@ void main() {
 
       await expectLater(client.resolveExternalPlayback(item), throwsA(isA<MediaServerHttpException>()));
       await expectLater(client.resolveDownload(item), throwsA(isA<MediaServerHttpException>()));
+    });
+  });
+
+  group('Tizen subtitle burn preference and token deduplication', () {
+    setUp(() {
+      resetSharedPreferencesForTest();
+      TvDetectionService.debugSetTizenOverride(true);
+      addTearDown(TvDetectionService.debugReset);
+    });
+
+    Future<({PlaybackInitializationResult result, Uri? decisionUri, List<Uri> putUris})> initTizenWithSubtitles({
+      required List<Map<String, dynamic>> subtitleStreams,
+      required SubtitlePreference preferredSubtitleTrack,
+    }) async {
+      final settings = await SettingsService.getInstance();
+      await settings.write(SettingsService.tizenBurnComplexSubtitles, true);
+
+      Uri? decisionUri;
+      final putUris = <Uri>[];
+      final client = makeClient((request) async {
+        if (request.method == 'PUT' && request.url.path == '/library/parts/99') {
+          putUris.add(request.url);
+          return http.Response('', 200);
+        }
+        if (request.url.path == '/library/metadata/42') {
+          return http.Response(
+            jsonEncode({
+              'MediaContainer': {
+                'Metadata': [
+                  {
+                    'ratingKey': '42',
+                    'type': 'movie',
+                    'title': 'Movie',
+                    'Media': [
+                      {
+                        'id': 7,
+                        'container': 'mkv',
+                        'videoCodec': 'h264',
+                        'Part': [
+                          {
+                            'id': 99,
+                            'key': '/library/parts/99/file.mkv',
+                            'Stream': [
+                              {'streamType': 1, 'id': 300, 'codec': 'h264'},
+                              {'streamType': 2, 'id': 301, 'index': 0, 'codec': 'dts', 'selected': true},
+                              ...subtitleStreams,
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (request.url.path == '/video/:/transcode/universal/decision') {
+          decisionUri = request.url;
+          return http.Response(
+            jsonEncode({
+              'MediaContainer': {
+                'generalDecisionCode': 1001,
+                'transcodeDecisionCode': 1001,
+                'Metadata': [
+                  {
+                    'Media': [
+                      {'container': 'mp4', 'protocol': 'dash', 'selected': true},
+                    ],
+                  },
+                ],
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('unexpected ${request.method} ${request.url}', 500);
+      });
+      addTearDown(client.close);
+
+      final result = await client.getPlaybackInitialization(
+        PlaybackInitializationOptions(
+          metadata: testMediaItem(id: '42', backend: MediaBackend.plex, kind: MediaKind.movie, serverId: 'server-id'),
+          selectedMediaIndex: 0,
+          preferredSubtitleTrack: preferredSubtitleTrack,
+          qualityPreset: TranscodeQualityPreset.original,
+          sessionIdentifier: 'session-id',
+          transcodeSessionId: 'transcode-id',
+        ),
+      );
+      return (result: result, decisionUri: decisionUri, putUris: putUris);
+    }
+
+    test('burns user-selected embedded ASS even when server-selected track is SRT', () async {
+      final run = await initTizenWithSubtitles(
+        subtitleStreams: [
+          {'streamType': 3, 'id': 402, 'index': 1, 'codec': 'srt', 'languageCode': 'eng', 'selected': true},
+          {'streamType': 3, 'id': 401, 'index': 2, 'codec': 'ass', 'languageCode': 'eng', 'selected': false},
+        ],
+        preferredSubtitleTrack: const SubtitleTrackPreference(SubtitleTrack(id: 'source:401', codec: 'ass')),
+      );
+
+      expect(run.decisionUri?.queryParameters['subtitles'], 'burn');
+      expect(run.putUris, hasLength(1));
+      expect(run.putUris.single.queryParameters['subtitleStreamID'], '401');
+      expect(run.result.isTranscoding, isTrue);
+    });
+
+    test('does not burn user-selected embedded SRT even when server-selected track is ASS', () async {
+      final run = await initTizenWithSubtitles(
+        subtitleStreams: [
+          {'streamType': 3, 'id': 401, 'index': 1, 'codec': 'ass', 'languageCode': 'eng', 'selected': true},
+          {'streamType': 3, 'id': 402, 'index': 2, 'codec': 'srt', 'languageCode': 'eng', 'selected': false},
+        ],
+        preferredSubtitleTrack: const SubtitleTrackPreference(SubtitleTrack(id: 'source:402', codec: 'srt')),
+      );
+
+      expect(run.decisionUri?.queryParameters['subtitles'], 'none');
+      expect(run.putUris, isEmpty);
+      expect(run.result.isTranscoding, isTrue);
     });
   });
 }

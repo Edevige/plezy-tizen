@@ -8,6 +8,7 @@ import '../../media/media_server_client.dart';
 import '../../media/playback_timeline.dart';
 import '../../models/trackers/tracker_context.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/platform_detector.dart';
 import '../../media/episode_collection.dart';
 import 'anime_episode_progress_resolver.dart';
 import 'anime_lists_index.dart';
@@ -119,6 +120,7 @@ class TrackerCoordinator {
   void debugUseScrobbleClock(DateTime Function()? clock) => _clock = clock ?? DateTime.now;
 
   Future<void> initialize() async {
+    if (PlatformDetector.isTizen()) return;
     await Future.wait(_trackers.map((t) => t.initialize()));
   }
 
@@ -149,6 +151,7 @@ class TrackerCoordinator {
   /// fire-and-forget, and a queue that cannot be read or written this time simply
   /// waits for the next trigger.
   Future<void> flushWriteQueue() async {
+    if (PlatformDetector.isTizen()) return;
     final scope = _currentScope;
     try {
       await _writeQueue.flush(
@@ -178,6 +181,7 @@ class TrackerCoordinator {
   }
 
   Future<void> startPlayback(MediaItem metadata, MediaServerClient client, {bool isLive = false}) async {
+    if (PlatformDetector.isTizen()) return;
     final revision = ++_playbackRevision;
     if (isLive) {
       _reset();
@@ -282,6 +286,7 @@ class TrackerCoordinator {
   Future<void> markUnwatched(MediaItem item, MediaServerClient client) => _markManual(item, client, watched: false);
 
   Future<void> _markManual(MediaItem item, MediaServerClient client, {required bool watched}) async {
+    if (PlatformDetector.isTizen()) return;
     try {
       await _applyManualMark(item, client, watched: watched);
     } catch (e) {

@@ -2106,7 +2106,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       // else, so tolerating it elsewhere would be an inert branch no test on any
       // runner can reach, and a silent change to what the other platforms did
       // before this feature existed.
-      if (Platform.isIOS || Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+      if (!PlatformDetector.isTizen() &&
+          (Platform.isIOS || Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
         final enableHDR = settingsService.read(SettingsService.enableHDR);
         try {
           await currentPlayer.setProperty('hdr-enabled', enableHDR ? 'yes' : 'no');
@@ -2791,6 +2792,13 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// in-place reload opens another item.
   bool _serverLimitFallbackUsed = false;
 
+  /// One-shot Tizen AVPlay decode-error transcode fallback latch, scoped to
+  /// [_tizenDecodeFallbackItemKey] so item changes reset it without touching
+  /// unrelated reload code.
+  bool _tizenDecodeFallbackUsed = false;
+  bool _tizenDecodeFallbackInFlight = false;
+  String? _tizenDecodeFallbackItemKey;
+
   /// Bounds an open the server keeps answering with HTTP 503 — that loop
   /// otherwise never raises an error (#1830). Armed from [_onPlayerLog],
   /// disarmed on first frame, on every new-open reset, and in [dispose].
@@ -3087,6 +3095,26 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
         // playhead minutes with nothing on screen to say so. The predictable
         // step is the safer answer when the feedback is missing — see
         // `_seekToChapterWithFeedback` for the chaptered path.
+        if (isMediaStopKey(event.logicalKey) || (PlatformDetector.isTizen() && isTizenExitKey(event))) {
+          if (event is KeyDownEvent) {
+            unawaited(_handleBackButton());
+          }
+          return KeyEventResult.handled;
+        }
+        final channelDirection = classifyChannelKey(event.logicalKey);
+        if (channelDirection != null) {
+          if (_canControlPlayback() && event is KeyDownEvent) {
+            final forward = channelDirection == MediaSeekDirection.forward;
+            if (forward && _hasNextItem && _canNavigateMediaItems()) {
+              unawaited(_navigateToNextItem());
+            } else if (!forward && _hasPreviousItem && _canNavigateMediaItems()) {
+              unawaited(_navigateToPreviousItem());
+            } else {
+              _skipByConfiguredStep(forward: forward);
+            }
+          }
+          return KeyEventResult.handled;
+        }
         final seekDirection = classifyPlayerSkipKey(event.logicalKey);
         if (seekDirection != null) {
           // Denied authority (a Watch Together room the viewer does not

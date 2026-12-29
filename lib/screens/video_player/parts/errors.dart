@@ -24,6 +24,13 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     // failed HLS open into an ANR. A new open resets the latch.
     if (_hasFatalPlaybackError) return;
 
+    if (_tizenDecodeFallbackInFlight && err.cause == PlayerError.decodeFailed) return;
+
+    if (_shouldRunTizenDecodeFallback(err)) {
+      unawaited(_reopenAsTizenDecodeFallback());
+      return;
+    }
+
     // A sidecar subtitle fetch can also log a status, but it never raises the
     // end-file error this handler is wired to, so a latched status belongs to
     // the primary media open.
@@ -347,6 +354,65 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
       case MediaReloadOutcome.failed:
         _latchFatalPlaybackError(PlaybackFailureAction.serverLimitDialog);
         unawaited(_showServerLimitDialog());
+    }
+  }
+
+  bool _shouldRunTizenDecodeFallback(PlayerError err) {
+    if (!PlatformDetector.isTizen() || err.cause != PlayerError.decodeFailed) return false;
+    if (widget.isLive) return false;
+    if (_playbackSession?.isOffline ?? false) return false;
+    if (_playbackSession?.isTranscoding ?? false) return false;
+    final mode = SettingsService.instanceOrNull?.read(SettingsService.tizenPlaybackMode) ?? TizenPlaybackMode.auto;
+    if (mode == TizenPlaybackMode.forceDirectPlay) return false;
+    final itemKey = _currentMetadata.globalKey;
+    if (_tizenDecodeFallbackItemKey != itemKey) {
+      _tizenDecodeFallbackItemKey = itemKey;
+      _tizenDecodeFallbackUsed = false;
+    }
+    return !_tizenDecodeFallbackUsed;
+  }
+
+  Future<void> _reopenAsTizenDecodeFallback() async {
+    final request = _retryRequestForFailure();
+    if (request == null || player == null) {
+      _latchFatalPlaybackError(PlaybackFailureAction.fatal, cause: PlayerError.decodeFailed);
+      _presentPlaybackFailure(t.messages.playbackFailed);
+      return;
+    }
+    _tizenDecodeFallbackItemKey = _currentMetadata.globalKey;
+    _tizenDecodeFallbackUsed = true;
+    _tizenDecodeFallbackInFlight = true;
+    appLogger.w('AVPlay decode failed on Tizen; retrying once with forced server transcode');
+    final MediaReloadOutcome outcome;
+    try {
+      outcome = await _reloadMediaInPlace(
+        metadata: request.metadata,
+        selectedMediaIndex: request.mediaIndex,
+        selectedMediaSourceId: request.mediaSourceId,
+        qualityPreset: request.qualityPreset,
+        forceTranscode: true,
+        selectedAudioStreamId: request.audioStreamId,
+        useCurrentAudioStreamSelection: false,
+        resumePosition: request.resumePosition,
+        preserveCurrentTrackSelection: true,
+        preservedAudioTrack: _sessionAudioPreference ?? _preferredAudioTrack,
+        preservedSubtitleTrack: _sessionSubtitlePreference ?? _preferredSubtitleTrack,
+        preservedSecondarySubtitleTrack: _sessionSecondarySubtitlePreference ?? _preferredSecondarySubtitleTrack,
+        showErrorUi: false,
+        reason: 'tizen avplay decode fallback',
+      );
+    } finally {
+      _tizenDecodeFallbackInFlight = false;
+    }
+    if (!mounted) return;
+    switch (outcome) {
+      case MediaReloadOutcome.opened:
+      case MediaReloadOutcome.superseded:
+        return;
+      case MediaReloadOutcome.rejected:
+      case MediaReloadOutcome.failed:
+        _latchFatalPlaybackError(PlaybackFailureAction.fatal, cause: PlayerError.decodeFailed);
+        _presentPlaybackFailure(t.messages.playbackFailed);
     }
   }
 

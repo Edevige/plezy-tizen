@@ -14,6 +14,7 @@ import '../utils/error_message_utils.dart';
 import '../utils/global_key_utils.dart';
 import '../utils/library_content_notifier.dart';
 import '../utils/coalesced_load_coordinator.dart';
+import '../utils/platform_detector.dart';
 import 'multi_server_provider.dart';
 
 /// Load state for the libraries provider
@@ -247,7 +248,9 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
         appLogger.w('LibrariesProvider: delta load failed on all of $ids; keeping previous libraries');
         return;
       }
-      final fresh = result.libraries;
+      final fresh = PlatformDetector.isTizen()
+          ? result.libraries.where((lib) => !lib.kind.isMusic).toList()
+          : result.libraries;
 
       // Replace only the entries of servers that actually succeeded. A failed
       // server keeps its retained libraries and stays out of _loadedServerIds,
@@ -343,14 +346,17 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
       // merely timed out. Servers absent from the pass entirely (removed
       // servers) still drop, and _loadedServerIds below excludes the kept
       // ones so they are refetched rather than cached as loaded.
-      var libraries = result.libraries;
+      final fresh = PlatformDetector.isTizen()
+          ? result.libraries.where((lib) => !lib.kind.isMusic).toList()
+          : result.libraries;
+      var libraries = fresh;
       if (reloadInPlace) {
         final unreachable = {...result.failedServerIds, ...result.cancelledServerIds};
         if (unreachable.isNotEmpty) {
           libraries = [
             for (final lib in _libraries)
               if (unreachable.contains(lib.serverId)) lib,
-            ...result.libraries,
+            ...fresh,
           ];
         }
       }

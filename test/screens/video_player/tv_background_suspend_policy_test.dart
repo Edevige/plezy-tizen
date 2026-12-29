@@ -35,6 +35,49 @@ void main() {
     );
   });
 
+  test('Tizen TV VOD releases the player after the background grace period', () {
+    expect(
+      shouldSuspendPlayerForTvBackground(
+        isAndroid: false,
+        isTizen: true,
+        isTv: true,
+        isLive: false,
+        alreadySuspended: false,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldSuspendPlayerForTvBackground(
+        isAndroid: false,
+        isTizen: true,
+        isTv: true,
+        isLive: true,
+        alreadySuspended: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldSuspendPlayerForTvBackground(
+        isAndroid: false,
+        isTizen: true,
+        isTv: false,
+        isLive: false,
+        alreadySuspended: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldSuspendPlayerForTvBackground(
+        isAndroid: false,
+        isTizen: true,
+        isTv: true,
+        isLive: false,
+        alreadySuspended: true,
+      ),
+      isFalse,
+    );
+  });
+
   test('TV backgrounding stops non-resumable live sessions', () {
     expect(shouldStopLiveSessionForTvBackground(isTv: true, policy: LiveTvBackgroundPolicy.stopAndExit), isTrue);
   });

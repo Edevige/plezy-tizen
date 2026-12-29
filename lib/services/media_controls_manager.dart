@@ -11,6 +11,7 @@ import '../media/media_item.dart';
 import '../media/media_item_types.dart';
 import '../media/media_kind.dart';
 import '../utils/app_logger.dart';
+import '../utils/platform_detector.dart';
 import 'image_cache_service.dart';
 
 /// Manages OS media controls integration for video playback.
@@ -21,7 +22,8 @@ import 'image_cache_service.dart';
 /// - Control event streaming (play, pause, next, previous, seek)
 /// - Position update throttling to prevent excessive API calls
 class MediaControlsManager {
-  Stream<MediaControlEvent> get controlEvents => OsMediaControls.controlEvents;
+  Stream<MediaControlEvent> get controlEvents =>
+      PlatformDetector.isTizen() ? const Stream.empty() : OsMediaControls.controlEvents;
 
   /// Throttled playback state update (1 second interval, leading + trailing)
   late final Throttle _throttledUpdate;
@@ -60,7 +62,7 @@ class MediaControlsManager {
   /// shape (Plex's `/photo/:/transcode` proxy vs. Jellyfin's
   /// self-authenticated image URL).
   Future<void> updateMetadata({required MediaItem metadata, MediaServerClient? client, Duration? duration}) async {
-    if (_updatesSuspended) return;
+    if (_updatesSuspended || PlatformDetector.isTizen()) return;
     final generation = ++_metadataGeneration;
 
     try {
@@ -101,6 +103,7 @@ class MediaControlsManager {
   }
 
   Future<void> _publishArtworkBytes(String url, int generation, MediaMetadata Function(Uint8List bytes) build) async {
+    if (PlatformDetector.isTizen()) return;
     try {
       final bytes = await _artworkBytesLoader(url);
       // A newer update, clear() or suspension owns the session by now.
@@ -128,7 +131,7 @@ class MediaControlsManager {
     required double speed,
     bool force = false,
   }) async {
-    if (_updatesSuspended) return;
+    if (_updatesSuspended || PlatformDetector.isTizen()) return;
 
     final params = _PlaybackStateParams(isPlaying: isPlaying, position: position, speed: speed);
 
@@ -142,6 +145,7 @@ class MediaControlsManager {
   }
 
   Future<void> _doUpdatePlaybackState(_PlaybackStateParams params) async {
+    if (PlatformDetector.isTizen()) return;
     try {
       await OsMediaControls.setPlaybackState(
         MediaPlaybackState(
@@ -186,7 +190,7 @@ class MediaControlsManager {
     bool preferSkipOverTrackButtons = false,
     Duration? skipInterval,
   }) async {
-    if (_updatesSuspended) return;
+    if (_updatesSuspended || PlatformDetector.isTizen()) return;
 
     final isDarwin = defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS;
     final effectiveCanSkip = canSkip && (!isDarwin || preferSkipOverTrackButtons);
@@ -260,6 +264,7 @@ class MediaControlsManager {
   /// keeps audio alive with a `mediaPlayback` foreground service and shows a
   /// MediaStyle notification for the session. No-op on other platforms.
   Future<void> setBackgroundMode(bool enabled) async {
+    if (PlatformDetector.isTizen()) return;
     try {
       await OsMediaControls.setBackgroundMode(enabled);
       appLogger.d('Media controls background mode: $enabled');
@@ -273,6 +278,7 @@ class MediaControlsManager {
   /// Should be called when playback stops or screen is disposed.
   Future<void> clear() async {
     _metadataGeneration++;
+    if (PlatformDetector.isTizen()) return;
     try {
       await OsMediaControls.clear();
       _throttledUpdate.cancel();

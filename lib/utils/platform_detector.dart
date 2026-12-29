@@ -75,6 +75,7 @@ class TvDetectionService {
   static set debugDetectionGate(Future<void>? value) => _singleton.debugGate = value;
   static bool? _debugAppleTVOverride;
   static bool? _debugAutomotiveOverride;
+  static bool? _debugTizenOverride;
   bool _detected = false;
   bool _forceTv = false;
   bool _isAppleTV = false;
@@ -90,6 +91,7 @@ class TvDetectionService {
       _singleton.getInstance(TvDetectionService._, (instance) => instance._detect(forceTv));
 
   static const bool _tvosBuild = bool.fromEnvironment('TVOS_BUILD');
+  static const bool _tizenBuild = bool.fromEnvironment('TIZEN_BUILD');
 
   Future<void> _detect(bool forceTv) async {
     if (_initialized) return;
@@ -118,6 +120,9 @@ class TvDetectionService {
         _detected = _isAppleTV;
         _detectionReasons = _isAppleTV ? const ['apple_tv'] : const [];
       }
+    } else if (Platform.isLinux && isTizenSync()) {
+      _detected = true;
+      _detectionReasons = _tizenBuild ? const ['tizen_build'] : const ['tizen_env'];
     }
     _forceTv = forceTv;
     _initialized = true;
@@ -179,14 +184,19 @@ class TvDetectionService {
   ///
   /// App code goes through the [PlatformDetector] facade ([PlatformDetector.isTV]
   /// and siblings); these raw accessors exist for the facade and tests.
-  static bool isTVSync() => _debugAppleTVOverride ?? _singleton.instance?.isTV ?? false;
+  static bool isTVSync() => isTizenSync() || (_debugAppleTVOverride ?? (_singleton.instance?.isTV ?? false));
 
   /// Synchronous TV-hardware check: [isTVSync] without the user's force-TV
   /// override (false before initialization).
-  static bool isTVDeviceSync() => _debugAppleTVOverride ?? _singleton.instance?._detected ?? false;
+  static bool isTVDeviceSync() => isTizenSync() || (_debugAppleTVOverride ?? (_singleton.instance?._detected ?? false));
 
   /// Synchronous Apple TV check (returns false if not initialized or not tvOS).
   static bool isAppleTVSync() => _debugAppleTVOverride ?? (_tvosBuild || _singleton.instance?._isAppleTV == true);
+
+  /// Synchronous Tizen check matching `package:flutter_tizen/flutter_tizen.dart`
+  /// plus the compile-time `TIZEN_BUILD` flag.
+  static bool isTizenSync() =>
+      _debugTizenOverride ?? (_tizenBuild || Platform.environment.containsKey('TIZEN_API_VERSION'));
 
   /// Synchronous Android Automotive OS check (false before initialization).
   static bool isAutomotiveSync() => _debugAutomotiveOverride ?? _singleton.instance?._isAutomotive ?? false;
@@ -202,10 +212,17 @@ class TvDetectionService {
   }
 
   @visibleForTesting
+  static void debugSetTizenOverride(bool? value) {
+    _debugTizenOverride = value;
+  }
+
+  @visibleForTesting
   static void debugReset() {
     _singleton.debugReset();
     _debugAppleTVOverride = null;
     _debugAutomotiveOverride = null;
+    _debugTizenOverride = null;
+    PlatformDetector._debugIsDesktopOSOverride = null;
   }
 
   static List<String> tvDetectionReasonsSync() => _singleton.instance?._effectiveDetectionReasons ?? const [];
@@ -228,6 +245,10 @@ class PlatformDetector {
 
   static bool isAppleTV() {
     return TvDetectionService.isAppleTVSync();
+  }
+
+  static bool isTizen() {
+    return TvDetectionService.isTizenSync();
   }
 
   /// True on Android Automotive OS head units.
@@ -281,7 +302,7 @@ class PlatformDetector {
   /// BuildContext. Use for OS-level capability checks (window state, native
   /// keyboard, etc.); use [isDesktop] for layout decisions.
   static bool isDesktopOS() {
-    return _debugIsDesktopOSOverride ?? (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+    return !isTizen() && (_debugIsDesktopOSOverride ?? (Platform.isWindows || Platform.isMacOS || Platform.isLinux));
   }
 
   static bool? _debugIsDesktopOSOverride;
@@ -317,10 +338,12 @@ class PlatformDetector {
   }
 
   static bool supportsExternalPlayers() {
+    if (isTizen()) return false;
     return Platform.isAndroid || Platform.isIOS || Platform.isMacOS || Platform.isLinux || Platform.isWindows;
   }
 
   static bool supportsAudioPassthrough() {
+    if (isTizen()) return false;
     // Apple platforms (iOS covers iPhone, iPad, and Apple TV) hand AC3/EAC3
     // access units to mpv's AVFoundation output, which feeds the system Dolby
     // decoder — the only path that renders Atmos, on HDMI receivers and on

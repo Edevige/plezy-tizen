@@ -83,6 +83,8 @@ import 'plex_mappers.dart';
 import 'plex_playback_mapper.dart';
 import 'playback_initialization_types.dart';
 import 'subtitle_preference.dart';
+import '../utils/platform_detector.dart';
+import 'tizen_playback_profile.dart';
 import 'track_selection_service.dart';
 import 'video_decode_capabilities.dart';
 
@@ -95,6 +97,8 @@ part 'plex_client/parts/metadata_edit.dart';
 const _plexVideoTranscodeBaseEndpoint = '/video/:/transcode/universal';
 const _plexVideoHlsStartEndpoint = '$_plexVideoTranscodeBaseEndpoint/start.m3u8';
 const _plexVideoHlsProtocol = 'hls';
+const _plexVideoDashStartEndpoint = '$_plexVideoTranscodeBaseEndpoint/start.mpd';
+const _plexVideoDashProtocol = 'dash';
 
 /// VOD transcode target: HLS with fragmented-MP4 segments, offering
 /// [VideoDecodeCapabilities.transcodeVideoCodecs] in their ranked order — the
@@ -119,6 +123,14 @@ const _plexVideoHlsProtocol = 'hls';
 String _plexHlsVodVideoTranscodeTarget() =>
     'add-transcode-target(type=videoProfile&context=streaming'
     '&protocol=hls&container=mp4'
+    '&videoCodec=${VideoDecodeCapabilities.transcodeVideoCodecs.map((codec) => codec.id).join('%2C')}'
+    '&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)';
+
+/// Tizen MPEG-DASH VOD transcode target (Public-cert compatible on
+/// `video_player_avplay`; see `flutter-tizen/plugins#1206` / PR `#1227`).
+String _plexDashVodVideoTranscodeTarget() =>
+    'add-transcode-target(type=videoProfile&context=streaming'
+    '&protocol=dash&container=mp4'
     '&videoCodec=${VideoDecodeCapabilities.transcodeVideoCodecs.map((codec) => codec.id).join('%2C')}'
     '&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)';
 
@@ -152,12 +164,20 @@ const _plexHlsSubtitleTranscodeTarget =
     'add-transcode-target(type=subtitleProfile&context=streaming'
     '&protocol=hls&container=webvtt&subtitleCodec=webvtt)';
 
+const _plexDashSubtitleTranscodeTarget =
+    'add-transcode-target(type=subtitleProfile&context=streaming'
+    '&protocol=dash&container=webvtt&subtitleCodec=webvtt)';
+
 /// Containers the VOD decision must echo back before a start path is handed
 /// to the player (see `requiredContainer` on [_runTranscodeDecision]).
 const _plexHlsVodContainer = 'mp4';
 const _plexHlsVodTsContainer = 'mpegts';
 
-String _buildPlexHlsClientProfileExtra({required String videoTranscodeTarget, int? maxVideoBitrateKbps}) {
+String _buildPlexClientProfileExtra({
+  required String videoTranscodeTarget,
+  required String subtitleTranscodeTarget,
+  int? maxVideoBitrateKbps,
+}) {
   final clauses = <String>['add-settings(DirectPlayStreamSelection=true)'];
   if (maxVideoBitrateKbps != null) {
     clauses.add(
@@ -167,9 +187,16 @@ String _buildPlexHlsClientProfileExtra({required String videoTranscodeTarget, in
   }
   clauses
     ..add(videoTranscodeTarget)
-    ..add(_plexHlsSubtitleTranscodeTarget);
+    ..add(subtitleTranscodeTarget);
   return clauses.join('+');
 }
+
+String _buildPlexHlsClientProfileExtra({required String videoTranscodeTarget, int? maxVideoBitrateKbps}) =>
+    _buildPlexClientProfileExtra(
+      videoTranscodeTarget: videoTranscodeTarget,
+      subtitleTranscodeTarget: _plexHlsSubtitleTranscodeTarget,
+      maxVideoBitrateKbps: maxVideoBitrateKbps,
+    );
 
 /// Result of a paginated library content fetch
 class _LibraryContentResult {
@@ -2923,9 +2950,12 @@ class PlexClient
     MediaSubtitleTrack? selectedSubtitleTrack,
     int? partId,
     bool withholdDirectPlay = false,
+    TizenTranscodeProtocol protocol = TizenTranscodeProtocol.hls,
   }) async {
     try {
       await selectSubtitleStreamForBurn(partId: partId, track: selectedSubtitleTrack);
+      final isDash = protocol == TizenTranscodeProtocol.dash;
+      final startEndpoint = isDash ? _plexVideoDashStartEndpoint : _plexVideoHlsStartEndpoint;
       Map<String, String> paramsFor({required bool useTsFallbackTarget}) => _buildTranscodeParams(
         ratingKey: ratingKey,
         mediaIndex: mediaIndex,
@@ -2937,16 +2967,22 @@ class PlexClient
         selectedSubtitleTrack: selectedSubtitleTrack,
         useTsFallbackTarget: useTsFallbackTarget,
         withholdDirectPlay: withholdDirectPlay,
+        protocol: protocol,
       );
 
       final primary = await _runTranscodeDecision(
-        startEndpoint: _plexVideoHlsStartEndpoint,
+        startEndpoint: startEndpoint,
         allParams: paramsFor(useTsFallbackTarget: false),
         isOriginal: preset.isOriginal,
         requiredContainer: _plexHlsVodContainer,
       );
       if (primary.containerHonored) {
         return (startPath: primary.startPath, outcome: primary.outcome);
+      }
+
+      if (isDash) {
+        appLogger.w('DASH transcode decision did not honour mp4 container; falling back to direct play');
+        return (startPath: null, outcome: TranscodeDecisionOutcome.failed);
       }
 
       // The decision succeeded but ignored the fMP4 target. Never hand the
@@ -3135,20 +3171,30 @@ class PlexClient
     MediaSubtitleTrack? selectedSubtitleTrack,
     bool useTsFallbackTarget = false,
     bool withholdDirectPlay = false,
+    TizenTranscodeProtocol protocol = TizenTranscodeProtocol.hls,
   }) {
     final isOriginal = preset.isOriginal;
     final selectedInternalSubtitle = _selectedInternalSubtitleForHls(selectedSubtitleTrack);
-    final clientProfileExtra = _buildPlexHlsClientProfileExtra(
-      videoTranscodeTarget: useTsFallbackTarget ? _plexHlsVodTsVideoTranscodeTarget : _plexHlsVodVideoTranscodeTarget(),
-      maxVideoBitrateKbps: !isOriginal ? preset.videoBitrateKbps : null,
-    );
+    final isDash = protocol == TizenTranscodeProtocol.dash;
+    final clientProfileExtra = isDash
+        ? _buildPlexClientProfileExtra(
+            videoTranscodeTarget: _plexDashVodVideoTranscodeTarget(),
+            subtitleTranscodeTarget: _plexDashSubtitleTranscodeTarget,
+            maxVideoBitrateKbps: !isOriginal ? preset.videoBitrateKbps : null,
+          )
+        : _buildPlexHlsClientProfileExtra(
+            videoTranscodeTarget: useTsFallbackTarget
+                ? _plexHlsVodTsVideoTranscodeTarget
+                : _plexHlsVodVideoTranscodeTarget(),
+            maxVideoBitrateKbps: !isOriginal ? preset.videoBitrateKbps : null,
+          );
 
     return <String, String>{
       'hasMDE': '1',
       'path': '/library/metadata/$ratingKey',
       'mediaIndex': mediaIndex.toString(),
       'partIndex': partIndex.toString(),
-      'protocol': _plexVideoHlsProtocol,
+      'protocol': isDash ? _plexVideoDashProtocol : _plexVideoHlsProtocol,
       'fastSeek': '1',
       // A burn is a re-encode, so it contradicts direct play. Asking for both
       // at once is rejected outright: measured against a real PMS,
@@ -3803,11 +3849,34 @@ class PlexClient
       // Tracks consult the music preset — [qualityPreset] is video-shaped
       // (resolution/videoQuality) and is ignored for audio.
       final isTrack = options.metadata.kind == MediaKind.track;
+      final isTizenVideo = PlatformDetector.isTizen() && !isTrack;
       final audioPreset = options.audioQualityPreset ?? AudioQualityPreset.original;
-      final sourceCodecRefused = !isTrack && _sourceCodecRefused(data);
+      final tizenMode = isTizenVideo
+          ? (SettingsService.instanceOrNull?.read(SettingsService.tizenPlaybackMode) ?? TizenPlaybackMode.auto)
+          : TizenPlaybackMode.auto;
+      final tizenBurnComplex =
+          isTizenVideo && (SettingsService.instanceOrNull?.read(SettingsService.tizenBurnComplexSubtitles) ?? false);
+      final requestedSubtitleTrack = isTrack
+          ? null
+          : _resolveTranscodeSubtitleTrack(data.mediaInfo, options.preferredSubtitleTrack);
+      final tizenDecision = isTizenVideo
+          ? TizenPlaybackProfile.evaluate(
+              data,
+              mode: tizenMode,
+              burnComplexSubtitles: tizenBurnComplex,
+              preferredSubtitleTrack: requestedSubtitleTrack,
+              hasPreferredSubtitleTrack: true,
+            )
+          : null;
+      final skipProfileTranscodeOnTizen =
+          isTizenVideo && tizenMode == TizenPlaybackMode.forceDirectPlay && !options.forceTranscode;
+      final sourceCodecRefused = !isTrack && !skipProfileTranscodeOnTizen && _sourceCodecRefused(data);
       final wantTranscode = isTrack
           ? !audioPreset.isOriginal
-          : sourceCodecRefused || options.forceTranscode || _presetNeedsTranscode(options.qualityPreset, data);
+          : sourceCodecRefused ||
+                options.forceTranscode ||
+                (tizenDecision?.shouldTranscode ?? false) ||
+                (!skipProfileTranscodeOnTizen && _presetNeedsTranscode(options.qualityPreset, data));
       if (wantTranscode && options.sessionIdentifier != null && options.transcodeSessionId != null) {
         if (isTrack) {
           final result = await buildMusicTranscodeStartPath(
@@ -3839,7 +3908,10 @@ class PlexClient
         final resolvedAudioId = carriedAudioTrack == null
             ? _resolveAudioStreamId(options.selectedAudioStreamId, data.mediaInfo)
             : carriedAudioStreamId;
-        final requestedSubtitleTrack = _resolveTranscodeSubtitleTrack(data.mediaInfo, options.preferredSubtitleTrack);
+        final effectiveSubtitleTrack = isTizenVideo && !(tizenDecision?.burnSubtitle ?? false)
+            ? null
+            : requestedSubtitleTrack;
+        final transcodeProtocol = isTizenVideo ? defaultTizenTranscodeProtocol() : TizenTranscodeProtocol.hls;
         final result = await buildTranscodeStartPath(
           ratingKey: options.metadata.id,
           mediaIndex: data.selectedMediaIndex,
@@ -3848,9 +3920,10 @@ class PlexClient
           sessionIdentifier: options.sessionIdentifier!,
           transcodeSessionId: options.transcodeSessionId!,
           audioStreamId: resolvedAudioId,
-          selectedSubtitleTrack: requestedSubtitleTrack,
+          selectedSubtitleTrack: effectiveSubtitleTrack,
           partId: data.mediaInfo?.partId,
-          withholdDirectPlay: sourceCodecRefused || options.forceTranscode,
+          withholdDirectPlay: sourceCodecRefused || options.forceTranscode || (tizenDecision?.shouldTranscode ?? false),
+          protocol: transcodeProtocol,
         );
 
         // A transcode that cannot carry the requested caption is not the outcome we asked for. The
@@ -3859,8 +3932,8 @@ class PlexClient
         // it and no sidecar to fall back on. Falling through reports the refusal and direct play
         // delivers it, which is what the burn-refusal fallback below already does.
         final burnUndeliverable =
-            _requestsSubtitleBurn(requestedSubtitleTrack) &&
-            _selectedInternalSubtitleForHls(requestedSubtitleTrack) == null;
+            _requestsSubtitleBurn(effectiveSubtitleTrack) &&
+            _selectedInternalSubtitleForHls(effectiveSubtitleTrack) == null;
         if (!burnUndeliverable && result.outcome == TranscodeDecisionOutcome.transcodeOk && result.startPath != null) {
           final transcodeUrl = '${config.baseUrl}${result.startPath}'.withPlexToken(config.token);
           final subtitleSidecars = _buildTranscodeSidecarSubtitles(data.mediaInfo);
@@ -3883,9 +3956,11 @@ class PlexClient
       }
       if (options.forceTranscode && !isTrack) throw _forcedTranscodeUnavailable(null);
 
+      final directPlayUrl = _trackStreamUrl(data.videoUrl, options);
+      final tokenizedDirectPlayUrl = _ensureTizenPlexToken(directPlayUrl, isTizenVideo: isTizenVideo);
       return PlaybackInitializationResult(
         availableVersions: data.availableVersions,
-        videoUrl: _trackStreamUrl(data.videoUrl, options),
+        videoUrl: tokenizedDirectPlayUrl,
         mediaInfo: data.mediaInfo,
         subtitleSidecars: _buildExternalSubtitles(data.mediaInfo),
         isOffline: false,
@@ -3967,9 +4042,10 @@ class PlexClient
         ? TranscodeFallbackReason.directPlayOnly
         : TranscodeFallbackReason.decisionFailed;
     appLogger.w('Transcode decision fell back to direct play: ${fallbackReason.name}');
+    final isTizenVideo = PlatformDetector.isTizen() && options.metadata.kind != MediaKind.track;
     return PlaybackInitializationResult(
       availableVersions: data.availableVersions,
-      videoUrl: _trackStreamUrl(data.videoUrl, options),
+      videoUrl: _ensureTizenPlexToken(_trackStreamUrl(data.videoUrl, options), isTizenVideo: isTizenVideo),
       mediaInfo: data.mediaInfo,
       subtitleSidecars: _buildExternalSubtitles(data.mediaInfo),
       isOffline: false,
@@ -3980,6 +4056,15 @@ class PlexClient
       playSessionId: options.sessionIdentifier,
       selectedMediaIndex: data.selectedMediaIndex,
     );
+  }
+
+  static final RegExp _plexTokenQueryPattern = RegExp(r'(^|[?&])X-Plex-Token=', caseSensitive: false);
+
+  String? _ensureTizenPlexToken(String? url, {required bool isTizenVideo}) {
+    if (!isTizenVideo || url == null || _plexTokenQueryPattern.hasMatch(url)) {
+      return url;
+    }
+    return url.withPlexToken(config.token);
   }
 
   /// [url] with the playback session in its query when it streams a track,

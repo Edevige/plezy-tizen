@@ -3,6 +3,7 @@ import '../../../media/ids.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import '../../../media/library_first_character.dart';
@@ -15,6 +16,7 @@ import '../../../providers/multi_server_provider.dart';
 import '../../../utils/media_server_http_client.dart';
 import '../../../focus/dpad_navigator.dart';
 import '../../../focus/input_mode_tracker.dart';
+import '../../../focus/transport_keys.dart';
 import '../../../media/media_filter.dart';
 import '../../../media/media_sort.dart';
 import '../../../widgets/settings_builder.dart';
@@ -1825,7 +1827,36 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
       scrollView = RefreshIndicator(onRefresh: _refreshFolderTree, child: scrollView);
     }
 
+    if (PlatformDetector.isTizen() || PlatformDetector.isTV()) {
+      scrollView = Focus(canRequestFocus: false, onKeyEvent: _handlePageScrollKeyEvent, child: scrollView);
+    }
+
     return scrollView;
+  }
+
+  KeyEventResult _handlePageScrollKeyEvent(FocusNode node, KeyEvent event) {
+    final channelDir = classifyChannelKey(event.logicalKey);
+    final isPageUp = event.logicalKey == LogicalKeyboardKey.pageUp;
+    final isPageDown = event.logicalKey == LogicalKeyboardKey.pageDown;
+    if (channelDir == null && !isPageUp && !isPageDown) {
+      return KeyEventResult.ignored;
+    }
+    if (!event.isActionable) return KeyEventResult.handled;
+
+    final pos = _innerPosition;
+    if (pos == null || !pos.hasPixels || !pos.hasViewportDimension) {
+      return KeyEventResult.ignored;
+    }
+
+    // Channel Up / Page Up scrolls toward the top; Channel Down / Page Down
+    // scrolls toward the bottom.
+    final scrollUp = channelDir == MediaSeekDirection.forward || isPageUp;
+    final delta = pos.viewportDimension * 0.8;
+    final target = (scrollUp ? pos.pixels - delta : pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if ((target - pos.pixels).abs() > 0.5) {
+      unawaited(pos.animateTo(target, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic));
+    }
+    return KeyEventResult.handled;
   }
 
   /// Self-healing: when a skeleton is rendered after scrolling stops,

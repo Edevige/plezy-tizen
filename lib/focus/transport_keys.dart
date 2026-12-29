@@ -50,3 +50,21 @@ MediaSeekDirection? classifyMediaTrackKey(LogicalKeyboardKey key) {
 /// once beats spelling the same `??` out at each of its focus nodes.
 MediaSeekDirection? classifyPlayerSkipKey(LogicalKeyboardKey key) =>
     classifyMediaSeekKey(key) ?? classifyMediaTrackKey(key);
+
+/// Whether [key] is the hardware media Stop key.
+bool isMediaStopKey(LogicalKeyboardKey key) => key == LogicalKeyboardKey.mediaStop;
+
+/// Maps Samsung TV remote Channel Up/Down keys to forward/backward direction.
+MediaSeekDirection? classifyChannelKey(LogicalKeyboardKey key) {
+  if (key == LogicalKeyboardKey.channelUp) return MediaSeekDirection.forward;
+  if (key == LogicalKeyboardKey.channelDown) return MediaSeekDirection.backward;
+  return null;
+}
+
+/// Physical USB HID usage emitted by `flutter-tizen/embedder` for unmapped
+/// `XF86Exit` scan code `0x000000b6`.
+const int _tizenExitUsbHidUsage = 0x000c0094;
+
+/// Whether [event] represents the Samsung TV remote Exit key (`XF86Exit`).
+bool isTizenExitKey(KeyEvent event) =>
+    event.physicalKey.usbHidUsage == _tizenExitUsbHidUsage || event.logicalKey == LogicalKeyboardKey.exit;

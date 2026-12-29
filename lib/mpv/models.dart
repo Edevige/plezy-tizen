@@ -77,6 +77,11 @@ sealed class PlayerError with _$PlayerError {
   /// MpvEndFileDiagnostics.CAUSE_AUDIO_OUTPUT_FAILED on Android.
   static const String audioOutputFailed = 'audio-output-failed';
 
+  /// Cause tag for a decoder or playback error raised by a platform backend
+  /// (such as AVPlay/PlusPlayer on Tizen) so the player screen can trigger an
+  /// automatic transcode fallback without parsing the raw error message.
+  static const String decodeFailed = 'decode-failed';
+
   /// HTTP status [logText] reports, or null when it names none.
   ///
   /// A [PlayerError] carries no status field: mpv only ever tells us the

@@ -86,6 +86,11 @@ class DeviceIdentityService {
           isTv: isTv,
         );
       }
+      if (PlatformDetector.isTizen()) {
+        final host = Platform.localHostname.trim();
+        final name = (host.isNotEmpty && host != 'localhost') ? host : 'Samsung Smart TV';
+        return DeviceIdentity(platform: 'Tizen', deviceModel: 'Samsung Smart TV', deviceName: name, isTv: true);
+      }
       if (Platform.isLinux) {
         final host = Platform.localHostname.trim();
         final name = (host.isNotEmpty && host != 'localhost') ? host : (await deviceInfo.linuxInfo).name;

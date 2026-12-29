@@ -41,6 +41,8 @@ import '../utils/platform_detector.dart';
 import 'trackers/tracker_constants.dart';
 import '../profiles/profile.dart';
 import '../theme/mono_theme.dart' show MonoPalette;
+import 'tizen_playback_profile.dart' show TizenPlaybackMode;
+export 'tizen_playback_profile.dart' show TizenPlaybackMode;
 import '../watch_together/services/watch_party_relays.dart';
 
 /// The app theme. Value names are the persisted ids. [system] follows the
@@ -789,6 +791,17 @@ class SettingsService extends BaseSharedPreferencesService {
   /// refusing a codec the user's other devices decode fine. Stores the
   /// unchecked codecs so a codec added to the list later starts accepted.
   static const refusedVideoCodecs = StringListPref('refused_video_codecs');
+
+  /// Device-local Tizen direct-play/transcode strategy (QE65S90F profile).
+  static const tizenPlaybackMode = EnumPref<TizenPlaybackMode>(
+    'tizen_playback_mode',
+    values: TizenPlaybackMode.values,
+    defaultValue: TizenPlaybackMode.auto,
+  );
+
+  /// Whether Tizen requests server-side subtitle burn-in for embedded ASS/SSA
+  /// and image subtitles (PGS/VobSub/DVB). External sidecars remain client-rendered.
+  static const tizenBurnComplexSubtitles = BoolPref('tizen_burn_complex_subtitles');
   static const musicQualityPreset = EnumPref<AudioQualityPreset>(
     'music_quality_preset',
     values: AudioQualityPreset.values,
@@ -1642,6 +1655,8 @@ class SettingsService extends BaseSharedPreferencesService {
     companionRemoteLastHostAddress,
     rememberedBrightnessLevel,
     refusedVideoCodecs,
+    tizenPlaybackMode,
+    tizenBurnComplexSubtitles,
     audioOutputDevice,
   ];
 

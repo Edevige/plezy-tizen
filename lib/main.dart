@@ -340,7 +340,7 @@ String _sentryRelease() {
 }
 
 Future<String?> _sentryNativeDatabasePath() async {
-  if (kIsWeb || !(Platform.isWindows || Platform.isLinux)) return null;
+  if (kIsWeb || PlatformDetector.isTizen() || !(Platform.isWindows || Platform.isLinux)) return null;
   try {
     final directory = await getApplicationSupportDirectory();
     return p.join(directory.path, 'sentry-native');
@@ -1029,8 +1029,10 @@ void _startNonessentialInitialization(SettingsService settings) {
     'Date formatting',
     () => initializeDateFormatting(settings.read(SettingsService.appLocale).intlLocaleName, null),
   );
-  bestEffort('Download storage', () => DownloadStorageService.instance.initialize(settings));
-  bestEffort('Trackers', TrackerCoordinator.instance.initialize);
+  if (!PlatformDetector.isTizen()) {
+    bestEffort('Download storage', () => DownloadStorageService.instance.initialize(settings));
+    bestEffort('Trackers', TrackerCoordinator.instance.initialize);
+  }
 
   bestEffort('Legacy image cache cleanup', () async {
     if (settings.read(SettingsService.cleanedOldImageCache)) return;

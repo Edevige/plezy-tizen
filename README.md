@@ -10,8 +10,131 @@ A modern client for Plex, Jellyfin, and Emby on desktop, mobile, and TV. Built w
   <a href="https://plezy.app/#screenshots">Screenshots</a> ·
   <a href="#download">Download</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="LICENSE">License</a>
+  <a href="LICENSE">License</a> ·
+  <a href="#tizen-100-port--tv-sideloading-guide">Tizen TV Sideloading</a>
 </p>
+
+> **Tizen 10.0 Port (`Edevige/plezy-tizen`):** This fork adds a native **Samsung Smart TV (Tizen 10.0)** target for the **Samsung QE65S90FATXZT** (2025 65" S90F QD-OLED, `api-version="10.0"`, `arm`/`armel`, TV profile) powered by `flutter-tizen` and `video_player_avplay`. See **[`TIZEN.md`](TIZEN.md)** for full technical reference and **[`docs/TIZEN_PORT_PLAN.md`](docs/TIZEN_PORT_PLAN.md)** for the saved port plan and implementation corrections.
+
+## Tizen 10.0 Port & TV Sideloading Guide
+
+Follow these steps to sideload Plezy onto a **Samsung QE65S90FATXZT** running **Tizen 10.0**.
+
+### 1. Prerequisites
+
+- Host PC and Samsung TV connected to the **same local network (LAN)**.
+- A built **`.tpk`** package:
+  - **Prebuilt from CI:** Download the `plezy-tizen-10-arm-tpk` artifact from the latest run of [`.github/workflows/tizen-build.yml`](.github/workflows/tizen-build.yml) (unzip to get `*.tpk`). CI signs with an ephemeral CI-only certificate, so you **must** re-sign it with your own Samsung certificate in Step 6.
+  - **Built locally:** See Step 6 below for `./scripts/tizen/build_tpk.sh` (requires `flutter-tizen` `3.50.1-tizen.1.0.2` or compatible on `PATH`).
+- **VS Code Extension for Tizen** (recommended; Tizen Studio 6.1 has ended maintenance) or the legacy Tizen CLI tools, with both `sdb` and `tizen` on your `PATH`:
+  - VS Code Extension default (Linux/macOS): `~/.tizen-extension-platform/server/sdktools/data/tools` (plus `ide/bin`)
+  - Legacy Tizen Studio default: `~/tizen-studio/tools` and `~/tizen-studio/tools/ide/bin`
+
+### 2. Enable Developer Mode on the TV
+
+1. Open **Apps** on the Samsung TV.
+2. Open **App Settings** (settings gear icon).
+3. Enter **`12345`** using the remote or on-screen number pad.
+4. Set **Developer mode** to **On**.
+5. Enter your **Host PC's current LAN IPv4 address** and select **OK**.
+6. **Restart the TV** (hold the **Power** button on the remote for 3–5 seconds, or unplug/power-cycle) so the `sdb` daemon starts on port `26101`.
+
+> *Note:* Samsung's official Flutter-Tizen screenshots are taken on Tizen 9.0; exact menu label wording on One UI Tizen 10.0 may vary slightly.
+
+### 3. Connect with `sdb`
+
+From your host PC:
+
+```bash
+sdb connect <TV_IP>
+sdb devices
+```
+
+`sdb` connects over TCP port `26101` (`<TV_IP>:26101`) and should list your TV in the `device` state.
+
+> **Single SDB client limit:** Samsung TVs only allow **one SDB client connection at a time**. Close other tools holding a connection (such as Certificate Manager or a second terminal's `sdb` session) before running the install script.
+
+### 4. Get the TV's DUID
+
+You need the TV's **DUID** (Device Unique ID) to create a valid Distributor certificate. Use any of these methods:
+
+1. **Certificate Manager auto-detection (recommended):** While connected via `sdb`, Certificate Manager populates the connected TV's DUID automatically.
+2. **CLI (if permitted by firmware):**
+   ```bash
+   sdb shell 0 getduid
+   ```
+   *(Locked-down retail Tizen 9.0/10.0 firmwares may deny `sdb shell`.)*
+3. **TV Menu:** **Menu → Support → About This TV** (look for **Unique Device ID** / **DUID**).
+
+### 5. Create a Samsung Certificate Profile
+
+Create a **Samsung Certificate** — **not** a generic *Tizen Certificate* — using Certificate Manager (in the VS Code Extension for Tizen or Tizen Studio):
+
+1. Select device type: **TV**.
+2. Create an **Author certificate** (sign in with a free Samsung account).
+3. Create a **Public** **Distributor certificate** and add your TV's **DUID** from Step 4.
+4. Save/register the security profile, then verify it is visible on the CLI:
+
+```bash
+tizen security-profiles list
+```
+
+*(You can also register existing `.p12` files manually with `tizen security-profiles add -n <profile> -a <author.p12> -p <author-pwd> -d <distributor.p12> -dp <dist-pwd>`.)*
+
+### 6. Build (Optional), Sign & Install the `.tpk`
+
+**Option A — Sign & install a downloaded CI artifact (or existing `.tpk`):**
+
+```bash
+./scripts/tizen/sign_and_install.sh <path-to.tpk> <TV_IP> <security-profile>
+```
+
+What the script does:
+- Copies the `.tpk` into a writable temporary directory (leaving your original artifact untouched).
+- Runs `sdb connect <TV_IP>:26101` and verifies the TV is in `device` state.
+- Re-signs the copy with `tizen package -t tpk -s <security-profile> -- <work.tpk>`.
+- Installs via `sdb -s <TV_IP>:26101 install <signed.tpk>`.
+
+Useful flags on `scripts/tizen/sign_and_install.sh`:
+- `--no-sign` — skip re-signing if the `.tpk` is already signed with your TV DUID profile (makes `<security-profile>` optional).
+- `--use-tizen-install` — install via `tizen install -n <file.tpk> -s <TV_IP>:26101 -- <dir>` instead of `sdb install`.
+- `-h` / `--help` — show full usage.
+
+**Option B — Build locally first:**
+
+```bash
+./scripts/tizen/build_tpk.sh -s <security-profile>
+./scripts/tizen/sign_and_install.sh --no-sign build/tizen/tpk/com.edde746.plezy-2.26.0.tpk <TV_IP>
+```
+
+Useful flags on `scripts/tizen/build_tpk.sh`:
+- `--release` (default), `--profile`, or `--debug`
+- `-s, --security-profile <name>` — sign during the build
+- `--transcode-protocol <dash|hls>` — set `TIZEN_TRANSCODE_PROTOCOL` (defaults to `dash`; use `hls` only with a Partner-level Samsung cert)
+- `--no-pub` — skip `flutter-tizen pub get`
+- `-h, --help` — show full usage
+
+`build_tpk.sh` automatically passes `--device-profile tv --target-arch arm --dart-define=TIZEN_BUILD=true --dart-define=ENABLE_SENTRY=false`.
+
+### 7. First Launch & Plex Sign-In
+
+1. Launch **Plezy** from your TV's **Apps** row.
+2. Select **Sign in with Plex** — on TV, Plezy automatically opens the **QR code / 4-character PIN** sign-in flow (`plex_pin_auth_flow.dart`).
+3. Scan the QR code or visit `plex.tv/link` on your phone/PC to authorize the TV.
+
+### 8. Important Notes & Quick Troubleshooting
+
+- **MPEG-DASH transcoding default:** Samsung confirmed (`flutter-tizen/plugins#1206`) that even clear (non-DRM) **HLS** playback in `video_player_avplay` requires a **Partner-level** Samsung certificate. Public-signed sideloads therefore default to **MPEG-DASH** (`protocol=dash`, `start.mpd`) for Plex transcodes. See [`TIZEN.md`](TIZEN.md#4-video-backend-video_player_avplay-0824) for details.
+- **Telemetry disabled:** `ENABLE_SENTRY=false` is set by default in `build_tpk.sh` so crash reports are never sent to upstream `bugs.plezy.app`.
+- **v1 Scope:** **Plex** and **Watch Together** (`openwatchparty`) are enabled. **Live TV**, **Music / audio-only playback**, **Offline Downloads**, and **external scrobblers** (Trakt, Simkl, MAL, AniList) are cleanly disabled/hidden on Tizen v1.
+- **Troubleshooting:**
+  - **`Author certificate not match`:** The TV already has Plezy installed with a different Author certificate. Uninstall the existing app from the TV first, then re-run `sign_and_install.sh`.
+  - **`intershell_support:disabled` / empty `sdb shell` or `sdb dlog`:** Expected on retail Tizen 9.0/10.0 TVs (`secure_protocol:enabled`). For live Dart console logs during development, run `flutter-tizen -d <TV_IP>:26101 run` in the foreground.
+  - **`sdb connect` fails or times out:** Confirm your Host PC's LAN IPv4 address did not change, re-enter it in Developer Mode (`12345`), restart the TV, and close any other `sdb` clients (e.g., Certificate Manager).
+  - **`tizen install` fails in a read-only directory:** `tizen install` unpacks the manifest beside the `.tpk`. `sign_and_install.sh` avoids this automatically by copying to a writable `mktemp -d` directory.
+  - **`signature is invalid` / `not authorized`:** Verify your Samsung **Distributor** certificate is a **TV** profile containing this TV's exact DUID and that the TV's date/time is correct.
+
+---
 
 <p align="center">
   <img src="assets/readme-showcase.webp" alt="Plezy mobile screenshots" width="900" />

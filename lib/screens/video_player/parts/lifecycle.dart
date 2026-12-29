@@ -254,6 +254,7 @@ extension _VideoPlayerLifecycleMethods on VideoPlayerScreenState {
     if (_shuttingDown) return false;
     if (!shouldSuspendPlayerForTvBackground(
       isAndroid: Platform.isAndroid,
+      isTizen: PlatformDetector.isTizen(),
       isTv: PlatformDetector.isTV(),
       isLive: widget.isLive,
       alreadySuspended: _tvSuspend.suspended,

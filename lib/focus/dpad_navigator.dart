@@ -39,6 +39,9 @@ final _selectKeys = {
   LogicalKeyboardKey.gameButtonA,
 };
 
+// On Tizen, `flutter-tizen/embedder` maps `XF86Back` to `escape` (not
+// `goBack`). Unmapped `XF86Exit` is handled via `isTizenExitKey` in
+// `transport_keys.dart` so non-Tizen back behavior remains unchanged.
 final _backKeys = {
   LogicalKeyboardKey.escape,
   LogicalKeyboardKey.goBack,

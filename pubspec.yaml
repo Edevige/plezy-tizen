@@ -100,6 +100,21 @@ dependencies:
   openwatchparty: ^1.1.0
   # The connector passed to openwatchparty, which logs relay connect failures.
   web_socket: ^1.0.1
+  # Tizen OS TV runner plugins (all *_tizen companion packages are non-endorsed).
+  # Note: sqlite3 3.5.0 (transitive via drift) uses Dart build hooks instead of
+  # package:sqlite3/open.dart and ships a prebuilt libsqlite3.arm.linux.so.
+  video_player_avplay: ^0.8.24
+  shared_preferences_tizen: ^2.3.5
+  path_provider_tizen: ^2.3.3
+  connectivity_plus_tizen: ^1.3.3
+  device_info_plus_tizen: ^1.4.3
+  # 1.2.x+ requires package_info_plus_platform_interface ^4.1.0, while
+  # package_info_plus ^9.0.0 requires ^3.2.1.
+  package_info_plus_tizen: ^1.1.2
+  # 2.1.x requires wakelock_plus_platform_interface ^1.5.0+, while vendored
+  # packages/wakelock_plus pins 1.4.0.
+  wakelock_plus_tizen: ^2.0.0
+  url_launcher_tizen: ^2.1.9
 
 dev_dependencies:
   archive: ^4.0.9

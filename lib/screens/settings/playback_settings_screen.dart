@@ -72,8 +72,8 @@ class PlaybackSettingsScreen extends StatelessWidget {
               children: [
                 if (Platform.isAndroid) _playerBackendSelector(),
                 if (PlatformDetector.supportsExternalPlayers()) _externalPlayerTile(),
-                if (!exoActive) _mpvConfigTile(),
-                _hardwareDecodingTile(),
+                if (!exoActive && !PlatformDetector.isTizen()) _mpvConfigTile(),
+                if (!PlatformDetector.isTizen()) _hardwareDecodingTile(),
                 if (exoActive) _playbackBufferTile(),
                 if (exoActive) _tunneledPlaybackTile(),
                 if (PlatformDetector.supportsPictureInPicture()) _autoPipTile(),
@@ -127,6 +127,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 // Desktop has no hardware-decode probe, so this is where a
                 // machine too weak for a codec says so (#2443).
                 if (PlatformDetector.isDesktopOS()) _videoCodecsTile(),
+                if (PlatformDetector.isTizen()) _tizenPlaybackModeTile(),
                 _musicQualityTile(),
               ],
             ),
@@ -140,6 +141,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                   subtitle: t.settings.subtitleStylingDescription,
                   destinationBuilder: (_) => const SubtitleStylingScreen(),
                 ),
+                if (PlatformDetector.isTizen()) _tizenBurnComplexSubtitlesTile(),
               ],
             ),
 
@@ -743,5 +745,28 @@ class PlaybackSettingsScreen extends StatelessWidget {
     title: t.mpvConfig.title,
     subtitle: t.mpvConfig.description,
     destinationBuilder: (_) => const MpvConfigScreen(),
+  );
+
+  Widget _tizenPlaybackModeTile() => SettingSelectionTile<TizenPlaybackMode>(
+    pref: SettingsService.tizenPlaybackMode,
+    icon: Symbols.tv_rounded,
+    title: t.settings.tizenPlaybackMode,
+    subtitleBuilder: (mode) => '${_tizenPlaybackModeLabel(mode)} · ${t.settings.tizenPlaybackModeDescription}',
+    options: TizenPlaybackMode.values
+        .map((mode) => DialogOption(value: mode, title: _tizenPlaybackModeLabel(mode)))
+        .toList(),
+  );
+
+  String _tizenPlaybackModeLabel(TizenPlaybackMode mode) => switch (mode) {
+    TizenPlaybackMode.auto => t.settings.tizenPlaybackModeAuto,
+    TizenPlaybackMode.forceDirectPlay => t.settings.tizenPlaybackModeForceDirectPlay,
+    TizenPlaybackMode.forceTranscode => t.settings.tizenPlaybackModeForceTranscode,
+  };
+
+  Widget _tizenBurnComplexSubtitlesTile() => SettingSwitchTile(
+    pref: SettingsService.tizenBurnComplexSubtitles,
+    icon: Symbols.subtitles_rounded,
+    title: t.settings.tizenBurnComplexSubtitles,
+    subtitle: t.settings.tizenBurnComplexSubtitlesDescription,
   );
 }
