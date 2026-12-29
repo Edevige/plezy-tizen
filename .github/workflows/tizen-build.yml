@@ -112,7 +112,9 @@ jobs:
             fi
           done
           if [ "${#tizen_tests[@]}" -gt 0 ]; then
-            flutter-tizen test "${tizen_tests[@]}"
+            # Use flutter test (from $HOME/flutter-tizen/flutter/bin) because flutter-tizen test
+            # omits Linux host native assets for sqlite3; build tpk uses native_assets.dart separately.
+            flutter test "${tizen_tests[@]}"
           else
             echo "::warning::No Tizen-specific unit test files found yet."
           fi
