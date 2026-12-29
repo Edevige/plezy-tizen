@@ -164,4 +164,5 @@ The original plan above (lines 1–129) is preserved verbatim for reference. Dur
 10. **Additional verified implementation notes:**
     - `tizen/Runner.csproj` keeps `<TargetFramework>tizen80</TargetFramework>` (`Tizen.Flutter.Embedding` `1.3.0` supports `netstandard2.0;tizen40;tizen80;tizen90`).
     - Samsung 2025 TV specs restrict `HEVC` direct play to `mkv`, `mp4`, and `ts` containers; Dolby Vision Profile 5 is transcoded while Profile 7/8 direct plays the HDR10 base layer.
+    - While verbatim Section 2 above notes "no `aarch64` directory", `video_player_avplay` `0.8.24` ships `tizen/lib/aarch64/` containing only a ~15 KB wrapper `.so` (no `10.0/` PlusPlayer subdirectory). `armel` / `arm` remains required for Tizen 10.0 TV builds, matching [`TIZEN.md`](../TIZEN.md).
     - See [`TIZEN.md`](../TIZEN.md) for the complete reference and explicitly unverified on-device checklist.

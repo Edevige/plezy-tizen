@@ -107,6 +107,7 @@ jobs:
             test/services/tizen_subtitle_parser_test.dart \
             test/screens/video_player/tv_background_suspend_policy_test.dart \
             test/services/tizen_playback_profile_test.dart \
+            test/services/plex_playback_data_request_test.dart \
             test/focus/transport_keys_test.dart; do
             if [ -f "$f" ]; then
               tizen_tests+=("$f")

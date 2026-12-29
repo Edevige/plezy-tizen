@@ -128,7 +128,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 // machine too weak for a codec says so (#2443).
                 if (PlatformDetector.isDesktopOS()) _videoCodecsTile(),
                 if (PlatformDetector.isTizen()) _tizenPlaybackModeTile(),
-                _musicQualityTile(),
+                if (!PlatformDetector.isTizen()) _musicQualityTile(),
               ],
             ),
 
