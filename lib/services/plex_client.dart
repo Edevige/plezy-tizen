@@ -126,8 +126,8 @@ String _plexHlsVodVideoTranscodeTarget() =>
     '&videoCodec=${VideoDecodeCapabilities.transcodeVideoCodecs.map((codec) => codec.id).join('%2C')}'
     '&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)';
 
-/// Tizen MPEG-DASH VOD transcode target (Public-cert compatible on
-/// `video_player_avplay`; see `flutter-tizen/plugins#1206` / PR `#1227`).
+/// Tizen MPEG-DASH VOD transcode target (used when
+/// `--dart-define=TIZEN_TRANSCODE_PROTOCOL=dash` is set).
 String _plexDashVodVideoTranscodeTarget() =>
     'add-transcode-target(type=videoProfile&context=streaming'
     '&protocol=dash&container=mp4'

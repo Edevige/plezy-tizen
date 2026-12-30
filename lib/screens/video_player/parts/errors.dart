@@ -24,10 +24,13 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     // failed HLS open into an ANR. A new open resets the latch.
     if (_hasFatalPlaybackError) return;
 
-    if (_tizenDecodeFallbackInFlight && err.cause == PlayerError.decodeFailed) return;
+    if (_tizenDecodeFallbackInFlight && err.cause == PlayerError.decodeFailed) {
+      _tizenDecodeFallbackError = err.message;
+      return;
+    }
 
     if (_shouldRunTizenDecodeFallback(err)) {
-      unawaited(_reopenAsTizenDecodeFallback());
+      unawaited(_reopenAsTizenDecodeFallback(err));
       return;
     }
 
@@ -372,17 +375,18 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     return !_tizenDecodeFallbackUsed;
   }
 
-  Future<void> _reopenAsTizenDecodeFallback() async {
+  Future<void> _reopenAsTizenDecodeFallback(PlayerError initialError) async {
     final request = _retryRequestForFailure();
     if (request == null || player == null) {
       _latchFatalPlaybackError(PlaybackFailureAction.fatal, cause: PlayerError.decodeFailed);
-      _presentPlaybackFailure(t.messages.playbackFailed);
+      _presentPlaybackFailure(t.messages.playbackFailedDetail(error: _redactPlayerError(initialError.message)));
       return;
     }
     _tizenDecodeFallbackItemKey = _currentMetadata.globalKey;
     _tizenDecodeFallbackUsed = true;
+    _tizenDecodeFallbackError = null;
     _tizenDecodeFallbackInFlight = true;
-    appLogger.w('AVPlay decode failed on Tizen; retrying once with forced server transcode');
+    appLogger.w('Tizen decode failed; retrying once with forced server transcode');
     final MediaReloadOutcome outcome;
     try {
       outcome = await _reloadMediaInPlace(
@@ -399,20 +403,29 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
         preservedSubtitleTrack: _sessionSubtitlePreference ?? _preferredSubtitleTrack,
         preservedSecondarySubtitleTrack: _sessionSecondarySubtitlePreference ?? _preferredSecondarySubtitleTrack,
         showErrorUi: false,
-        reason: 'tizen avplay decode fallback',
+        reason: 'tizen decode fallback',
       );
     } finally {
       _tizenDecodeFallbackInFlight = false;
     }
+    final fallbackError = _tizenDecodeFallbackError;
+    _tizenDecodeFallbackError = null;
     if (!mounted) return;
     switch (outcome) {
-      case MediaReloadOutcome.opened:
       case MediaReloadOutcome.superseded:
+        return;
+      case MediaReloadOutcome.opened:
+        if (fallbackError != null) {
+          _latchFatalPlaybackError(PlaybackFailureAction.fatal, cause: PlayerError.decodeFailed);
+          _presentPlaybackFailure(t.messages.playbackFailedDetail(error: _redactPlayerError(fallbackError)));
+        }
         return;
       case MediaReloadOutcome.rejected:
       case MediaReloadOutcome.failed:
         _latchFatalPlaybackError(PlaybackFailureAction.fatal, cause: PlayerError.decodeFailed);
-        _presentPlaybackFailure(t.messages.playbackFailed);
+        _presentPlaybackFailure(
+          t.messages.playbackFailedDetail(error: _redactPlayerError(fallbackError ?? initialError.message)),
+        );
     }
   }
 

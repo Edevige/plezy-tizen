@@ -8,20 +8,19 @@ enum TizenPlaybackMode { auto, forceDirectPlay, forceTranscode }
 
 /// Transcode streaming protocol used on Tizen.
 ///
-/// Defaults to MPEG-DASH because `video_player_avplay` requires a Partner-level
-/// Samsung certificate for HLS (even clear/non-DRM HLS; see
-/// `flutter-tizen/plugins#1206` / PR `#1227`), whereas DASH plays under Public
-/// developer certificates.
+/// Defaults to HLS because `video_player_videohole` uses Tizen's public CAPI
+/// MediaPlayer and plays HLS under Public developer certificates. Pass
+/// `--dart-define=TIZEN_TRANSCODE_PROTOCOL=dash` to request MPEG-DASH instead.
 enum TizenTranscodeProtocol { dash, hls }
 
-const String _tizenTranscodeProtocolEnv = String.fromEnvironment('TIZEN_TRANSCODE_PROTOCOL', defaultValue: 'dash');
+const String _tizenTranscodeProtocolEnv = String.fromEnvironment('TIZEN_TRANSCODE_PROTOCOL', defaultValue: 'hls');
 
-/// Resolves the compile-time transcode protocol for Tizen (`dash` by default;
-/// pass `--dart-define=TIZEN_TRANSCODE_PROTOCOL=hls` for Partner-signed builds).
+/// Resolves the compile-time transcode protocol for Tizen (`hls` by default;
+/// pass `--dart-define=TIZEN_TRANSCODE_PROTOCOL=dash` to override).
 TizenTranscodeProtocol defaultTizenTranscodeProtocol() {
   return switch (_tizenTranscodeProtocolEnv.trim().toLowerCase()) {
-    'hls' => TizenTranscodeProtocol.hls,
-    _ => TizenTranscodeProtocol.dash,
+    'dash' => TizenTranscodeProtocol.dash,
+    _ => TizenTranscodeProtocol.hls,
   };
 }
 

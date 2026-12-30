@@ -27,8 +27,8 @@ PlexVideoPlaybackData _buildPlaybackData({
 
 void main() {
   group('defaultTizenTranscodeProtocol', () {
-    test('defaults to dash for Public developer certificate compatibility', () {
-      expect(defaultTizenTranscodeProtocol(), TizenTranscodeProtocol.dash);
+    test('defaults to hls with video_player_videohole under Public developer certificates', () {
+      expect(defaultTizenTranscodeProtocol(), TizenTranscodeProtocol.hls);
     });
   });
 

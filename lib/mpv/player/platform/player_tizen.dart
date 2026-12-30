@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
-import 'package:video_player_avplay/video_player.dart' as avplay;
-import 'package:video_player_avplay/video_player_platform_interface.dart' as avplay_pi;
+import 'package:video_player_videohole/video_player.dart' as videohole;
+import 'package:video_player_videohole/video_player_platform_interface.dart' as videohole_pi;
 
 import '../../../media/playback_rate.dart';
 import '../../../models/audio_channel_limit.dart';
@@ -141,7 +142,7 @@ class TizenBackendSnapshot {
   final TizenSubtitlePayload? subtitlePayload;
 }
 
-/// Minimal abstraction over `video_player_avplay`'s `VideoPlayerController` so
+/// Minimal abstraction over `video_player_videohole`'s `VideoPlayerController` so
 /// [PlayerTizen] can be unit-tested without mocking platform channels.
 abstract class TizenVideoBackend {
   Future<void> initialize();
@@ -154,7 +155,6 @@ abstract class TizenVideoBackend {
   Future<void> seekTo(Duration position);
   Future<void> setVolume(double volume);
   Future<void> setPlaybackSpeed(double speed);
-  Future<void> setDisplayMode(avplay_pi.DisplayMode mode);
   Future<List<TizenVideoTrackInfo>> getVideoTracks();
   Future<List<TizenVideoTrackInfo>> getAudioTracks();
   Future<List<TizenVideoTrackInfo>> getTextTracks();
@@ -165,29 +165,27 @@ abstract class TizenVideoBackend {
 typedef TizenBackendFactory =
     TizenVideoBackend Function({
       required String url,
-      avplay_pi.VideoFormat? formatHint,
-      Map<avplay_pi.StreamingPropertyType, String>? streamingProperty,
+      videohole_pi.VideoFormat? formatHint,
       Map<String, String> httpHeaders,
     });
 
 typedef TizenSubtitleFetcher = Future<String?> Function(String url, Map<String, String> headers);
 
-/// Production [TizenVideoBackend] backed by Samsung `video_player_avplay`.
-class AvplayVideoBackend implements TizenVideoBackend {
-  AvplayVideoBackend({
+/// Production [TizenVideoBackend] backed by Samsung `video_player_videohole`
+/// (Tizen CAPI MediaPlayer with hardware videohole overlay).
+class VideoholeVideoBackend implements TizenVideoBackend {
+  VideoholeVideoBackend({
     required String url,
-    avplay_pi.VideoFormat? formatHint,
-    Map<avplay_pi.StreamingPropertyType, String>? streamingProperty,
+    videohole_pi.VideoFormat? formatHint,
     Map<String, String> httpHeaders = const {},
-  }) : _controller = avplay.VideoPlayerController.network(
+  }) : _controller = videohole.VideoPlayerController.network(
          url,
          formatHint: formatHint,
-         streamingProperty: streamingProperty,
          httpHeaders: httpHeaders,
-         videoPlayerOptions: avplay_pi.VideoPlayerOptions(),
+         videoPlayerOptions: videohole_pi.VideoPlayerOptions(),
        );
 
-  final avplay.VideoPlayerController _controller;
+  final videohole.VideoPlayerController _controller;
 
   @override
   Future<void> initialize() => _controller.initialize();
@@ -201,7 +199,7 @@ class AvplayVideoBackend implements TizenVideoBackend {
   @override
   TizenBackendSnapshot get snapshot {
     final value = _controller.value;
-    final subtitlePayload = _extractSubtitlePayload(value.captions);
+    final subtitlePayload = _extractSubtitlePayload(value.caption);
     return TizenBackendSnapshot(
       isInitialized: value.isInitialized,
       isPlaying: value.isPlaying,
@@ -219,29 +217,14 @@ class AvplayVideoBackend implements TizenVideoBackend {
     );
   }
 
-  static TizenSubtitlePayload? _extractSubtitlePayload(avplay.Captions captions) {
-    final picture = captions.pictureCaption;
-    if (picture != null && picture.picture != null && picture.picture!.isNotEmpty) {
-      return TizenSubtitlePayload(
-        pictureBytes: picture.picture,
-        pictureWidth: picture.pictureWidth,
-        pictureHeight: picture.pictureHeight,
-      );
-    }
-
-    final textLines = <String>[];
-    final textCaptions = captions.textCaptions;
-    if (textCaptions != null) {
-      for (final caption in textCaptions) {
-        final trimmed = caption.text.trim();
-        if (trimmed.isNotEmpty) {
-          textLines.add(trimmed);
-        }
-      }
-    }
-
-    if (textLines.isEmpty) return null;
-    return TizenSubtitlePayload(textLines: textLines);
+  static TizenSubtitlePayload? _extractSubtitlePayload(videohole.Caption caption) {
+    final lines = caption.text
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return null;
+    return TizenSubtitlePayload(textLines: lines);
   }
 
   @override
@@ -249,7 +232,7 @@ class AvplayVideoBackend implements TizenVideoBackend {
     if (!_controller.value.isInitialized) {
       return const SizedBox.expand();
     }
-    return avplay.VideoPlayer(_controller);
+    return videohole.VideoPlayer(_controller);
   }
 
   @override
@@ -268,9 +251,6 @@ class AvplayVideoBackend implements TizenVideoBackend {
   Future<void> setPlaybackSpeed(double speed) => _controller.setPlaybackSpeed(speed);
 
   @override
-  Future<void> setDisplayMode(avplay_pi.DisplayMode mode) => _controller.setDisplayMode(mode);
-
-  @override
   Future<List<TizenVideoTrackInfo>> getVideoTracks() async {
     final tracks = await _controller.videoTracks;
     if (tracks == null) return const [];
@@ -279,7 +259,7 @@ class AvplayVideoBackend implements TizenVideoBackend {
           (t) => TizenVideoTrackInfo(
             id: t.trackId,
             type: TizenTrackType.video,
-            mimeType: t.mimetype,
+            mimeType: '',
             width: t.width,
             height: t.height,
             bitrate: t.bitrate,
@@ -298,7 +278,7 @@ class AvplayVideoBackend implements TizenVideoBackend {
           (t) => TizenVideoTrackInfo(
             id: t.trackId,
             type: TizenTrackType.audio,
-            mimeType: t.mimetype,
+            mimeType: '',
             language: t.language,
             channels: t.channel,
             bitrate: t.bitrate,
@@ -317,7 +297,7 @@ class AvplayVideoBackend implements TizenVideoBackend {
           (t) => TizenVideoTrackInfo(
             id: t.trackId,
             type: TizenTrackType.text,
-            mimeType: t.mimetype,
+            mimeType: '',
             language: t.language,
             rawTrack: t,
           ),
@@ -328,7 +308,7 @@ class AvplayVideoBackend implements TizenVideoBackend {
   @override
   Future<bool> setTrackSelection(TizenVideoTrackInfo track) async {
     final raw = track.rawTrack;
-    if (raw is avplay.Track) {
+    if (raw is videohole.Track) {
       return _controller.setTrackSelection(raw);
     }
     return false;
@@ -338,13 +318,17 @@ class AvplayVideoBackend implements TizenVideoBackend {
   Future<void> dispose() => _controller.dispose();
 }
 
-/// Samsung Tizen `video_player_avplay` (PlusPlayer/AVPlay) backend implementing
-/// Plezy's [Player] interface.
+/// Samsung Tizen `video_player_videohole` (CAPI MediaPlayer hardware overlay)
+/// backend implementing Plezy's [Player] interface.
 class PlayerTizen with PlayerStreamControllersMixin implements Player {
-  PlayerTizen({TizenBackendFactory? backendFactory, TizenSubtitleFetcher? subtitleFetcher})
-    : _isAudioStub = false,
-      _backendFactory = backendFactory ?? _defaultBackendFactory,
-      _subtitleFetcher = subtitleFetcher ?? _defaultSubtitleFetcher;
+  PlayerTizen({
+    TizenBackendFactory? backendFactory,
+    TizenSubtitleFetcher? subtitleFetcher,
+    Duration initializeTimeout = const Duration(seconds: 20),
+  }) : _isAudioStub = false,
+       _backendFactory = backendFactory ?? _defaultBackendFactory,
+       _subtitleFetcher = subtitleFetcher ?? _defaultSubtitleFetcher,
+       _initializeTimeout = initializeTimeout;
 
   /// Safe no-op audio player stub for Tizen v1 (Music/audio-only playback is
   /// disabled on Tizen).
@@ -353,19 +337,14 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   PlayerTizen._audioStub()
     : _isAudioStub = true,
       _backendFactory = _defaultBackendFactory,
-      _subtitleFetcher = _defaultSubtitleFetcher;
+      _subtitleFetcher = _defaultSubtitleFetcher,
+      _initializeTimeout = const Duration(seconds: 20);
 
   static TizenVideoBackend _defaultBackendFactory({
     required String url,
-    avplay_pi.VideoFormat? formatHint,
-    Map<avplay_pi.StreamingPropertyType, String>? streamingProperty,
+    videohole_pi.VideoFormat? formatHint,
     Map<String, String> httpHeaders = const {},
-  }) => AvplayVideoBackend(
-    url: url,
-    formatHint: formatHint,
-    streamingProperty: streamingProperty,
-    httpHeaders: httpHeaders,
-  );
+  }) => VideoholeVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
 
   static Future<String?> _defaultSubtitleFetcher(String url, Map<String, String> headers) async {
     final uri = Uri.tryParse(url);
@@ -386,72 +365,51 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   }
 
   /// Detect MPEG-DASH vs HLS format hint from a media URL.
-  ///
-  /// Public-cert Tizen builds require MPEG-DASH (`VideoFormat.dash`) for Plex
-  /// transcodes, while Partner-signed builds may use HLS (`VideoFormat.hls`).
   @visibleForTesting
-  static avplay_pi.VideoFormat? detectVideoFormat(String url) {
+  static videohole_pi.VideoFormat? detectVideoFormat(String url) {
     final uri = Uri.tryParse(url);
     final path = (uri?.path ?? url).toLowerCase();
     if (path.endsWith('.mpd') || path.contains('.mpd')) {
-      return avplay_pi.VideoFormat.dash;
+      return videohole_pi.VideoFormat.dash;
     }
     if (path.endsWith('.m3u8') || path.contains('.m3u8')) {
-      return avplay_pi.VideoFormat.hls;
+      return videohole_pi.VideoFormat.hls;
     }
     final protocol = uri?.queryParameters['protocol']?.toLowerCase();
     if (protocol == 'dash') {
-      return avplay_pi.VideoFormat.dash;
+      return videohole_pi.VideoFormat.dash;
     }
     if (protocol == 'hls') {
-      return avplay_pi.VideoFormat.hls;
+      return videohole_pi.VideoFormat.hls;
     }
     return null;
   }
 
-  /// Build AVPlay `streamingProperty` map from media headers and flags.
+  /// Filter and canonicalize HTTP headers supported by `video_player_videohole`.
   ///
-  /// Note: `video_player_avplay` ignores `httpHeaders` in native C++
-  /// (`plus_player.cc`), so `X-Plex-Token` must be preserved in the URL query
-  /// string. `Cookie` and `User-Agent` are forwarded through
-  /// `StreamingPropertyType` when present.
+  /// Native `media_player.cc` reads `"Cookie"` and `"User-Agent"`
+  /// case-sensitively and ignores all other headers, so `X-Plex-Token` must
+  /// remain in the URL query string.
   @visibleForTesting
-  static Map<avplay_pi.StreamingPropertyType, String> buildStreamingProperties(
-    Map<String, String>? headers, {
-    bool isLive = false,
-  }) {
-    final props = <avplay_pi.StreamingPropertyType, String>{
-      // Recommended replacement for deprecated SET_MODE_4K on Tizen 5.0+ TVs.
-      avplay_pi.StreamingPropertyType.adaptiveInfo: 'FIXED_MAX_RESOLUTION=3840X2160',
-    };
-    if (isLive) {
-      props[avplay_pi.StreamingPropertyType.isLive] = 'TRUE';
-    }
-    if (headers != null) {
-      for (final entry in headers.entries) {
-        final key = entry.key.toLowerCase();
-        if (key == 'cookie' && entry.value.isNotEmpty) {
-          props[avplay_pi.StreamingPropertyType.cookie] = entry.value;
-        } else if (key == 'user-agent' && entry.value.isNotEmpty) {
-          props[avplay_pi.StreamingPropertyType.userAgent] = entry.value;
-        }
+  static Map<String, String> buildHttpHeaders(Map<String, String>? headers) {
+    if (headers == null || headers.isEmpty) return const {};
+    final normalized = <String, String>{};
+    for (final entry in headers.entries) {
+      if (entry.value.isEmpty) continue;
+      final key = entry.key.toLowerCase();
+      if (key == 'cookie') {
+        normalized['Cookie'] = entry.value;
+      } else if (key == 'user-agent') {
+        normalized['User-Agent'] = entry.value;
       }
     }
-    return props;
+    return normalized;
   }
-
-  /// Map Plezy's `boxFitMode` (`0`=fit, `1`=zoom/cover, `2`=fill/stretch) to
-  /// AVPlay's [avplay_pi.DisplayMode].
-  @visibleForTesting
-  static avplay_pi.DisplayMode displayModeForBoxFit(int mode) => switch (mode) {
-    1 => avplay_pi.DisplayMode.croppedFull,
-    2 => avplay_pi.DisplayMode.fullScreen,
-    _ => avplay_pi.DisplayMode.letterBox,
-  };
 
   final bool _isAudioStub;
   final TizenBackendFactory _backendFactory;
   final TizenSubtitleFetcher _subtitleFetcher;
+  final Duration _initializeTimeout;
 
   late final PlayerStreams _streams = createStreams();
   PlayerState _state = const PlayerState();
@@ -471,7 +429,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   int _videoHeight = 0;
   String? _lastErrorDescription;
 
-  // Embedded track metadata returned by AVPlay for track selection lookup.
+  // Embedded track metadata returned by videohole backend for track selection lookup.
   List<TizenVideoTrackInfo> _nativeAudioTracks = const [];
   List<TizenVideoTrackInfo> _nativeTextTracks = const [];
   List<SubtitleTrack> _externalSubtitles = const [];
@@ -491,6 +449,15 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
 
   /// Reactive subtitle style override pushed via [setSubtitleStyle].
   final ValueNotifier<TizenSubtitleStyle?> subtitleStyleNotifier = ValueNotifier<TizenSubtitleStyle?>(null);
+
+  /// Bumped whenever the active videohole backend, video dimensions, or box-fit mode changes.
+  final ValueNotifier<int> _surfaceRevision = ValueNotifier<int>(0);
+
+  void _notifySurfaceChanged() {
+    if (!_disposed) {
+      _surfaceRevision.value++;
+    }
+  }
 
   /// Whether this instance is the no-op audio stub returned by [PlayerTizen.audio].
   bool get isAudioStub => _isAudioStub;
@@ -514,7 +481,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   bool get audioPassthroughActive => false;
 
   @override
-  String get playerType => 'avplay';
+  String get playerType => 'videohole';
 
   @override
   bool get supportsSecondarySubtitles => false;
@@ -531,10 +498,54 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   @override
   bool get disposed => _disposed;
 
-  /// Widget hosting the AVPlay videohole surface when initialized.
+  /// Widget hosting the videohole overlay surface when initialized.
+  ///
+  /// Uses real layout sizing (`AspectRatio` / `OverflowBox`) instead of
+  /// `FittedBox` because `video_player_videohole`'s `VideoPlayer` measures
+  /// `RenderBox.size` directly without applying transform scales.
   Widget buildVideoSurface() {
     if (_isAudioStub || _disposed) return const SizedBox.expand();
-    return _backend?.buildView() ?? const SizedBox.expand();
+    return ValueListenableBuilder<int>(
+      valueListenable: _surfaceRevision,
+      builder: (context, _, _) {
+        final backend = _backend;
+        if (_disposed || backend == null) return const SizedBox.expand();
+        final view = backend.buildView();
+        final hasDims = _videoWidth > 0 && _videoHeight > 0;
+        if (!hasDims || _boxFitMode == 2) {
+          return SizedBox.expand(child: view);
+        }
+        if (_boxFitMode == 1) {
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final hasConstraints =
+                  constraints.hasBoundedWidth &&
+                  constraints.hasBoundedHeight &&
+                  constraints.maxWidth > 0 &&
+                  constraints.maxHeight > 0;
+              if (!hasConstraints) {
+                return SizedBox.expand(child: view);
+              }
+              final scale = math.max(constraints.maxWidth / _videoWidth, constraints.maxHeight / _videoHeight);
+              final width = _videoWidth * scale;
+              final height = _videoHeight * scale;
+              return ClipRect(
+                child: OverflowBox(
+                  minWidth: width,
+                  maxWidth: width,
+                  minHeight: height,
+                  maxHeight: height,
+                  child: SizedBox(width: width, height: height, child: view),
+                ),
+              );
+            },
+          );
+        }
+        return Center(
+          child: AspectRatio(aspectRatio: _videoWidth / _videoHeight, child: view),
+        );
+      },
+    );
   }
 
   @override
@@ -598,18 +609,13 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
     }
 
     final formatHint = detectVideoFormat(media.uri);
-    final streamingProperty = buildStreamingProperties(_mediaHeaders, isLive: isLive);
-    final backend = _backendFactory(
-      url: media.uri,
-      formatHint: formatHint,
-      streamingProperty: streamingProperty,
-      httpHeaders: _mediaHeaders,
-    );
+    final httpHeaders = buildHttpHeaders(_mediaHeaders);
+    final backend = _backendFactory(url: media.uri, formatHint: formatHint, httpHeaders: httpHeaders);
     _backend = backend;
     backend.addListener(_onBackendChanged);
 
     try {
-      await backend.initialize();
+      await backend.initialize().timeout(_initializeTimeout);
     } catch (e) {
       if (_disposed || generation != _openGeneration) {
         await _disposeBackendInstance(backend);
@@ -618,7 +624,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
       await _disposeCurrentBackend();
       _updateState(_state.copyWith(buffering: false));
       bufferingController.add(false);
-      _emitDecodeError('AVPlay initialization failed: $e');
+      _emitDecodeError('Tizen player initialization failed: $e');
       fileLoadFailedController.add(null);
       return;
     }
@@ -641,6 +647,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
 
     _videoWidth = snap.width;
     _videoHeight = snap.height;
+    _notifySurfaceChanged();
     final resolvedDuration = _timelineDurationOverride ?? snap.duration;
     final seekable = !isLive && resolvedDuration > Duration.zero;
 
@@ -666,11 +673,6 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
       await backend.setVolume((_state.volume / 100.0).clamp(0.0, 1.0));
     } catch (e) {
       appLogger.w('PlayerTizen: failed to apply initial volume: $e');
-    }
-    try {
-      await backend.setDisplayMode(displayModeForBoxFit(_boxFitMode));
-    } catch (e) {
-      appLogger.w('PlayerTizen: failed to apply initial display mode: $e');
     }
 
     if (_disposed || generation != _openGeneration) return;
@@ -729,8 +731,13 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
     if (_disposed || backend == null) return;
     final snap = backend.snapshot;
 
+    final previousWidth = _videoWidth;
+    final previousHeight = _videoHeight;
     if (snap.width > 0) _videoWidth = snap.width;
     if (snap.height > 0) _videoHeight = snap.height;
+    if (_videoWidth != previousWidth || _videoHeight != previousHeight) {
+      _notifySurfaceChanged();
+    }
 
     final err = snap.errorDescription;
     if (err != null && err != _lastErrorDescription) {
@@ -890,7 +897,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
 
     playheadJumpController.add(target);
 
-    // Known PlusPlayer constraint: seekTo requires playback speed 1.0.
+    // Reset playback speed to 1.0 around seekTo for Tizen MediaPlayer stability.
     // Ref-count overlapping seeks so speed is reset on 0 -> 1 and restored
     // to the latest _desiredRate on 1 -> 0.
     _activeSeeks++;
@@ -1042,7 +1049,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
       return;
     }
 
-    // Embedded AVPlay text track.
+    // Embedded videohole text track.
     _activeExternalSubtitleUrl = null;
     _externalCues = const [];
     _externalCuesLoaded = false;
@@ -1101,8 +1108,8 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
       _updateState(_state.copyWith(rate: clamped));
       rateController.add(clamped);
     } catch (e) {
-      // PlusPlayer rejects fractional speeds on some hardware and within the
-      // last 3 seconds of a stream. Keep state.rate aligned with actual speed.
+      // Tizen MediaPlayer may reject fractional speeds on some hardware. Keep
+      // state.rate aligned with the actual applied speed.
       appLogger.w('PlayerTizen: setRate($clamped) rejected, keeping $_appliedRate: $e');
       if (_disposed) return;
       _desiredRate = _appliedRate;
@@ -1269,9 +1276,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   Future<void> setBoxFitMode(int mode) async {
     if (_isAudioStub || _disposed) return;
     _boxFitMode = mode;
-    final backend = _backend;
-    if (backend == null) return;
-    await backend.setDisplayMode(displayModeForBoxFit(mode));
+    _notifySurfaceChanged();
   }
 
   @override
@@ -1296,6 +1301,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   Future<void> _disposeCurrentBackend() async {
     final backend = _backend;
     _backend = null;
+    _notifySurfaceChanged();
     if (backend != null) {
       await _disposeBackendInstance(backend);
     }
@@ -1316,6 +1322,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
     _disposed = true;
     _openGeneration++;
     await _disposeCurrentBackend();
+    _surfaceRevision.dispose();
     subtitlePayload.dispose();
     subtitleStyleNotifier.dispose();
     await closeStreamControllers();
