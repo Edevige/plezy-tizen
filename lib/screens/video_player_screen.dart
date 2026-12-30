@@ -2798,6 +2798,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _tizenDecodeFallbackUsed = false;
   bool _tizenDecodeFallbackInFlight = false;
   String? _tizenDecodeFallbackItemKey;
+  String? _tizenDecodeFallbackError;
 
   /// Bounds an open the server keeps answering with HTTP 503 — that loop
   /// otherwise never raises an error (#1830). Armed from [_onPlayerLog],

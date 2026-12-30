@@ -6,19 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/mpv/models.dart';
 import 'package:plezy/mpv/player/platform/player_tizen.dart';
 import 'package:plezy/widgets/tizen_subtitle_overlay.dart';
-import 'package:video_player_avplay/video_player_platform_interface.dart' as avplay_pi;
+import 'package:video_player_videohole/video_player_platform_interface.dart' as videohole_pi;
 
 class _FakeTizenVideoBackend implements TizenVideoBackend {
-  _FakeTizenVideoBackend({
-    required this.url,
-    required this.formatHint,
-    required this.streamingProperty,
-    required this.httpHeaders,
-  });
+  _FakeTizenVideoBackend({required this.url, required this.formatHint, required this.httpHeaders});
 
   final String url;
-  final avplay_pi.VideoFormat? formatHint;
-  final Map<avplay_pi.StreamingPropertyType, String>? streamingProperty;
+  final videohole_pi.VideoFormat? formatHint;
   final Map<String, String> httpHeaders;
 
   final List<VoidCallback> _listeners = [];
@@ -28,6 +22,7 @@ class _FakeTizenVideoBackend implements TizenVideoBackend {
   List<TizenVideoTrackInfo> textTracks = const [];
 
   Object? initializeError;
+  Duration? initializeDelay;
   Object? speedError;
   Object? seekError;
   Future<void> Function(Duration position)? onSeekTo;
@@ -39,7 +34,6 @@ class _FakeTizenVideoBackend implements TizenVideoBackend {
   final List<Duration> seeks = [];
   final List<double> speedCalls = [];
   final List<double> volumeCalls = [];
-  final List<avplay_pi.DisplayMode> displayModes = [];
   final List<TizenVideoTrackInfo> selectedTracks = [];
 
   int get listenerCount => _listeners.length;
@@ -53,6 +47,9 @@ class _FakeTizenVideoBackend implements TizenVideoBackend {
 
   @override
   Future<void> initialize() async {
+    if (initializeDelay != null) {
+      await Future<void>.delayed(initializeDelay!);
+    }
     if (initializeError != null) {
       throw initializeError!;
     }
@@ -76,7 +73,7 @@ class _FakeTizenVideoBackend implements TizenVideoBackend {
   TizenBackendSnapshot get snapshot => _snapshot;
 
   @override
-  Widget buildView() => const SizedBox(key: ValueKey('fake-avplay-surface'));
+  Widget buildView() => const SizedBox(key: ValueKey('fake-videohole-surface'));
 
   @override
   Future<void> play() async {
@@ -147,11 +144,6 @@ class _FakeTizenVideoBackend implements TizenVideoBackend {
   }
 
   @override
-  Future<void> setDisplayMode(avplay_pi.DisplayMode mode) async {
-    displayModes.add(mode);
-  }
-
-  @override
   Future<List<TizenVideoTrackInfo>> getVideoTracks() async => videoTracks;
 
   @override
@@ -178,33 +170,36 @@ void main() {
     test('detectVideoFormat recognizes DASH and HLS URLs and protocol query params', () {
       expect(
         PlayerTizen.detectVideoFormat('https://server/video/:/transcode/universal/start.mpd?X-Plex-Token=tok'),
-        avplay_pi.VideoFormat.dash,
+        videohole_pi.VideoFormat.dash,
       );
       expect(
         PlayerTizen.detectVideoFormat('https://server/video/:/transcode/universal/start.m3u8?X-Plex-Token=tok'),
-        avplay_pi.VideoFormat.hls,
+        videohole_pi.VideoFormat.hls,
       );
       expect(
         PlayerTizen.detectVideoFormat('https://server/stream?protocol=dash&X-Plex-Token=tok'),
-        avplay_pi.VideoFormat.dash,
+        videohole_pi.VideoFormat.dash,
       );
       expect(
         PlayerTizen.detectVideoFormat('https://server/stream?protocol=hls&X-Plex-Token=tok'),
-        avplay_pi.VideoFormat.hls,
+        videohole_pi.VideoFormat.hls,
       );
       expect(PlayerTizen.detectVideoFormat('https://server/library/parts/1/file.mkv?X-Plex-Token=tok'), isNull);
     });
 
-    test('buildStreamingProperties sets 4K adaptiveInfo and maps Cookie/User-Agent', () {
-      final props = PlayerTizen.buildStreamingProperties({
-        'cookie': 'sid=abc',
-        'User-Agent': 'Plezy-Tizen/1.0',
-        'X-Plex-Token': 'ignored-here',
-      }, isLive: true);
-      expect(props[avplay_pi.StreamingPropertyType.adaptiveInfo], 'FIXED_MAX_RESOLUTION=3840X2160');
-      expect(props[avplay_pi.StreamingPropertyType.cookie], 'sid=abc');
-      expect(props[avplay_pi.StreamingPropertyType.userAgent], 'Plezy-Tizen/1.0');
-      expect(props[avplay_pi.StreamingPropertyType.isLive], 'TRUE');
+    test('buildHttpHeaders canonicalizes Cookie/User-Agent and drops empty or unsupported headers', () {
+      expect(
+        PlayerTizen.buildHttpHeaders({
+          'cookie': 'sid=abc',
+          'user-agent': 'Plezy-Tizen/1.0',
+          'X-Plex-Token': 'ignored-here',
+          'Authorization': 'Bearer nope',
+          'Cookie-Extra': 'ignored',
+        }),
+        {'Cookie': 'sid=abc', 'User-Agent': 'Plezy-Tizen/1.0'},
+      );
+      expect(PlayerTizen.buildHttpHeaders({'cookie': '', 'user-agent': ''}), isEmpty);
+      expect(PlayerTizen.buildHttpHeaders(null), isEmpty);
     });
 
     test('TizenSubtitleOverlay.parseHexColor parses 6/8-digit hex and falls back safely', () {
@@ -221,26 +216,20 @@ void main() {
       () async {
         late _FakeTizenVideoBackend backend;
         final player = PlayerTizen(
-          backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-            backend =
-                _FakeTizenVideoBackend(
-                    url: url,
-                    formatHint: formatHint,
-                    streamingProperty: streamingProperty,
-                    httpHeaders: httpHeaders,
-                  )
-                  ..audioTracks = const [
-                    TizenVideoTrackInfo(
-                      id: 1,
-                      type: TizenTrackType.audio,
-                      mimeType: 'audio/eac3',
-                      language: 'eng',
-                      channels: 6,
-                    ),
-                  ]
-                  ..textTracks = const [
-                    TizenVideoTrackInfo(id: 2, type: TizenTrackType.text, mimeType: 'text/vtt', language: 'eng'),
-                  ];
+          backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+            backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+              ..audioTracks = const [
+                TizenVideoTrackInfo(
+                  id: 1,
+                  type: TizenTrackType.audio,
+                  mimeType: 'audio/eac3',
+                  language: 'eng',
+                  channels: 6,
+                ),
+              ]
+              ..textTracks = const [
+                TizenVideoTrackInfo(id: 2, type: TizenTrackType.text, mimeType: 'text/vtt', language: 'eng'),
+              ];
             return backend;
           },
         );
@@ -264,16 +253,12 @@ void main() {
           externalSubtitles: [sidecar],
         );
 
-        expect(player.playerType, 'avplay');
+        expect(player.playerType, 'videohole');
         expect(player.supportsSecondarySubtitles, isFalse);
         expect(player.audioPassthroughActive, isFalse);
         expect(backend.url, contains('X-Plex-Token=secret'));
-        expect(backend.formatHint, avplay_pi.VideoFormat.dash);
-        expect(
-          backend.streamingProperty?[avplay_pi.StreamingPropertyType.adaptiveInfo],
-          'FIXED_MAX_RESOLUTION=3840X2160',
-        );
-        expect(backend.streamingProperty?[avplay_pi.StreamingPropertyType.userAgent], 'PlezyTest');
+        expect(backend.formatHint, videohole_pi.VideoFormat.dash);
+        expect(backend.httpHeaders, {'User-Agent': 'PlezyTest'});
         expect(player.state.hasRenderedFrame, isTrue);
         expect(player.state.duration, const Duration(minutes: 10));
         expect(player.state.seekable, isTrue);
@@ -297,13 +282,9 @@ void main() {
       final errors = <PlayerError>[];
 
       final failingInitPlayer = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          )..initializeError = Exception('codec unsupported');
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            ..initializeError = Exception('codec unsupported');
           return backend;
         },
       );
@@ -319,13 +300,8 @@ void main() {
 
       final runtimeErrors = <PlayerError>[];
       final runtimePlayer = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
       );
@@ -334,26 +310,21 @@ void main() {
       addTearDown(runtimeSub.cancel);
 
       await runtimePlayer.open(const Media('https://plex.local/file.mkv'));
-      backend.emit(const TizenBackendSnapshot(isInitialized: true, errorDescription: 'AVPlay decoder crash'));
+      backend.emit(const TizenBackendSnapshot(isInitialized: true, errorDescription: 'Tizen decoder crash'));
       // Duplicate emission for the same error string is deduplicated.
-      backend.emit(const TizenBackendSnapshot(isInitialized: true, errorDescription: 'AVPlay decoder crash'));
+      backend.emit(const TizenBackendSnapshot(isInitialized: true, errorDescription: 'Tizen decoder crash'));
       await Future<void>.delayed(Duration.zero);
       expect(runtimeErrors, hasLength(1));
       expect(runtimeErrors.single.cause, PlayerError.decodeFailed);
-      expect(runtimeErrors.single.message, 'AVPlay decoder crash');
+      expect(runtimeErrors.single.message, 'Tizen decoder crash');
     });
 
     test('external subtitle sync respects sub-delay, sticky sub-visibility, and embedded fallback', () async {
       late _FakeTizenVideoBackend backend;
       final sidecar = SubtitleTrack.uri('https://plex.local/sub.srt?X-Plex-Token=abc', codec: 'srt');
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
         subtitleFetcher: (url, headers) async => '''1
@@ -399,16 +370,11 @@ External cue
       expect(player.subtitlePayload.value, isNull);
     });
 
-    test('propagates embedded AVPlay bitmap captions when no external subtitle is selected', () async {
+    test('propagates embedded Tizen bitmap captions when no external subtitle is selected', () async {
       late _FakeTizenVideoBackend backend;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
       );
@@ -428,44 +394,81 @@ External cue
       expect(player.subtitlePayload.value?.pictureBytes, bytes);
     });
 
-    test('setBoxFitMode maps to AVPlay DisplayMode', () async {
+    test('open() emits PlayerError.decodeFailed and disposes backend on initializeTimeout', () async {
       late _FakeTizenVideoBackend backend;
+      final errors = <PlayerError>[];
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        initializeTimeout: const Duration(milliseconds: 25),
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            ..initializeDelay = const Duration(milliseconds: 200);
           return backend;
         },
       );
       addTearDown(player.dispose);
+      final sub = player.streams.error.listen(errors.add);
+      addTearDown(sub.cancel);
 
-      await player.open(const Media('https://plex.local/movie.mkv'));
-      backend.displayModes.clear();
+      await player.open(const Media('https://plex.local/hung.mkv'));
+      await Future<void>.delayed(Duration.zero);
 
-      await player.setBoxFitMode(0);
-      await player.setBoxFitMode(1);
-      await player.setBoxFitMode(2);
-      expect(backend.displayModes, [
-        avplay_pi.DisplayMode.letterBox,
-        avplay_pi.DisplayMode.croppedFull,
-        avplay_pi.DisplayMode.fullScreen,
-      ]);
+      expect(errors, hasLength(1));
+      expect(errors.single.cause, PlayerError.decodeFailed);
+      expect(errors.single.message, contains('TimeoutException'));
+      expect(player.state.buffering, isFalse);
+      expect(backend.disposed, isTrue);
+      expect(backend.listenerCount, 0);
     });
 
-    test('setRate clamps bounds and falls back cleanly when AVPlay rejects rate', () async {
+    testWidgets('buildVideoSurface rebuilds after open() and updates layout for boxFitMode 0/1/2', (tester) async {
       late _FakeTizenVideoBackend backend;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            .._snapshot = const TizenBackendSnapshot(width: 1920, height: 800);
+          return backend;
+        },
+      );
+      addTearDown(() async => player.dispose());
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(width: 800, height: 600, child: player.buildVideoSurface()),
+        ),
+      );
+      expect(find.byKey(const ValueKey('fake-videohole-surface')), findsNothing);
+
+      await player.open(const Media('https://plex.local/scope.mkv'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('fake-videohole-surface')), findsOneWidget);
+
+      // Mode 0 (contain): 1920x800 (2.4:1) fitted inside 800x600 -> 800x333.33
+      var size = tester.getSize(find.byKey(const ValueKey('fake-videohole-surface')));
+      expect(size.width, closeTo(800.0, 0.1));
+      expect(size.height, closeTo(800.0 / 2.4, 0.1));
+
+      // Mode 1 (cover): 1920x800 scaled to cover 800x600 -> 1440x600 (real size, no FittedBox)
+      await player.setBoxFitMode(1);
+      await tester.pump();
+      expect(find.byType(FittedBox), findsNothing);
+      size = tester.getSize(find.byKey(const ValueKey('fake-videohole-surface')));
+      expect(size.width, closeTo(1440.0, 0.1));
+      expect(size.height, closeTo(600.0, 0.1));
+
+      // Mode 2 (fill): stretched to full viewport 800x600
+      await player.setBoxFitMode(2);
+      await tester.pump();
+      size = tester.getSize(find.byKey(const ValueKey('fake-videohole-surface')));
+      expect(size.width, closeTo(800.0, 0.1));
+      expect(size.height, closeTo(600.0, 0.1));
+    });
+
+    test('setRate clamps bounds and falls back cleanly when Tizen rejects rate', () async {
+      late _FakeTizenVideoBackend backend;
+      final player = PlayerTizen(
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
       );
@@ -489,13 +492,8 @@ External cue
     test('seek resets speed to 1.0 before seek, restores afterward, and emits playbackRestart', () async {
       late _FakeTizenVideoBackend backend;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
       );
@@ -529,17 +527,11 @@ External cue
     test('stop retains position, duration, and selected track for TV background suspend/resume', () async {
       late _FakeTizenVideoBackend backend;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend =
-              _FakeTizenVideoBackend(
-                  url: url,
-                  formatHint: formatHint,
-                  streamingProperty: streamingProperty,
-                  httpHeaders: httpHeaders,
-                )
-                ..audioTracks = const [
-                  TizenVideoTrackInfo(id: 7, type: TizenTrackType.audio, mimeType: 'audio/aac', language: 'fra'),
-                ];
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            ..audioTracks = const [
+              TizenVideoTrackInfo(id: 7, type: TizenTrackType.audio, mimeType: 'audio/aac', language: 'fra'),
+            ];
           return backend;
         },
       );
@@ -568,7 +560,7 @@ External cue
     test('PlayerTizen.audio() is a safe no-op stub and dispose is idempotent', () async {
       final audio = PlayerTizen.audio();
       expect(audio.isAudioStub, isTrue);
-      expect(audio.playerType, 'avplay');
+      expect(audio.playerType, 'videohole');
 
       await audio.open(const Media('https://plex.local/song.mp3'));
       await audio.play();
@@ -590,13 +582,8 @@ External cue
     test('converts bufferedPercent (0-100) into buffered Duration relative to media duration', () async {
       late _FakeTizenVideoBackend backend;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
       );
@@ -641,13 +628,9 @@ External cue
       var call = 0;
 
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          )..onSeekTo = (_) => (++call == 1 ? c1.future : c2.future);
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            ..onSeekTo = (_) => (++call == 1 ? c1.future : c2.future);
           return backend;
         },
       );
@@ -677,13 +660,9 @@ External cue
       final gate = Completer<void>();
 
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          )..onSeekTo = (_) => gate.future;
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            ..onSeekTo = (_) => gate.future;
           return backend;
         },
       );
@@ -707,13 +686,8 @@ External cue
     test('seekTo throw restores _appliedRate so subsequent seeks stay synced', () async {
       late _FakeTizenVideoBackend backend;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
       );
@@ -739,13 +713,8 @@ External cue
       final seekGate = Completer<void>();
 
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          final b = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          final b = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           if (backends.isEmpty) {
             b.onSeekTo = (_) => seekGate.future;
           }
@@ -770,14 +739,9 @@ External cue
     test('_hiddenSubtitleTrackId is cleared across open()', () async {
       var openCount = 0;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
           openCount++;
-          return _FakeTizenVideoBackend(
-              url: url,
-              formatHint: formatHint,
-              streamingProperty: streamingProperty,
-              httpHeaders: httpHeaders,
-            )
+          return _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
             ..textTracks = [
               TizenVideoTrackInfo(
                 id: 2,
@@ -802,13 +766,8 @@ External cue
     test('guards non-finite sub-delay and setRate values and clamps sub-delay to +/-300s', () async {
       late _FakeTizenVideoBackend backend;
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
       );
@@ -840,13 +799,8 @@ External cue
       final sidecar = SubtitleTrack.uri('https://plex.local/missing.srt', codec: 'srt');
 
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
         subtitleFetcher: (_, _) async {
@@ -878,13 +832,9 @@ External cue
     test('open() error paths dispose failed backend and clear buffering flag', () async {
       late _FakeTizenVideoBackend backend;
       final initErrorPlayer = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          )..initializeError = Exception('init failed');
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            ..initializeError = Exception('init failed');
           return backend;
         },
       );
@@ -896,13 +846,9 @@ External cue
       expect(backend.listenerCount, 0);
 
       final snapErrorPlayer = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          ).._snapshot = const TizenBackendSnapshot(errorDescription: 'snap boom');
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            .._snapshot = const TizenBackendSnapshot(errorDescription: 'snap boom');
           return backend;
         },
       );
@@ -920,13 +866,8 @@ External cue
       final sidecar = SubtitleTrack.uri('https://plex.local/cached.srt', codec: 'srt');
 
       final player = PlayerTizen(
-        backendFactory: ({required url, formatHint, streamingProperty, httpHeaders = const {}}) {
-          backend = _FakeTizenVideoBackend(
-            url: url,
-            formatHint: formatHint,
-            streamingProperty: streamingProperty,
-            httpHeaders: httpHeaders,
-          );
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders);
           return backend;
         },
         subtitleFetcher: (_, _) async {

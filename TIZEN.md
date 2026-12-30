@@ -12,7 +12,7 @@ Technical documentation for the **`Edevige/plezy-tizen`** fork of [`edde746/plez
 | Operating System | **Tizen 10.0** (One UI Tizen; shipped with Tizen 9.0, OTA upgraded to 10.0) |
 | Manifest `api-version` | `10.0` (`tizen/tizen-manifest.xml`) |
 | Profile | `<profile name="tv"/>` |
-| Architecture | 32-bit `arm` (`armel`) — `video_player_avplay` ships PlusPlayer `.so` binaries only under `tizen/lib/armel/{6.0..10.0}/` (no `aarch64` or emulator support) |
+| Architecture | 32-bit `arm` (`armel`) — Tizen TV native plugins (including `video_player_videohole`) target `armel` |
 | Package ID / App ID | `com.edde746.plezy` (matches `android/app/build.gradle.kts`) |
 | Version | `2.26.0` (matches `pubspec.yaml` `2.26.0+160`) |
 | GCC Toolchain Note | Samsung TVs through **2025 models** use **GCC 9.2.0**; **2026 models** introduced **GCC 14.2.0**. Because the S90F is a 2025 model upgraded via OTA to Tizen 10.0, CI installs `NativeToolchain-Gcc-9.2` and runtime behavior should be verified on device. |
@@ -35,11 +35,11 @@ The port keeps upstream Plezy diffs surgical so upstream updates stay straightfo
 | `scripts/tizen/build_tpk.sh` | Local `.tpk` build wrapper (`flutter-tizen build tpk`) |
 | `scripts/tizen/sign_and_install.sh` | Re-sign (optional) and sideload `.tpk` via `sdb` / `tizen` |
 | `.github/workflows/tizen-build.yml` | SHA-pinned GitHub Actions workflow building Tizen 10.0 `.tpk` |
-| `lib/mpv/player/platform/player_tizen.dart` | `PlayerTizen` (`video_player_avplay`) implementing Plezy's `Player` interface + `PlayerTizen.audio()` no-op stub |
+| `lib/mpv/player/platform/player_tizen.dart` | `PlayerTizen` (`video_player_videohole`) implementing Plezy's `Player` interface + `PlayerTizen.audio()` no-op stub |
 | `lib/services/tizen_subtitle_parser.dart` | Pure-Dart parser for external `.srt`, `.vtt`, and `.ass`/`.ssa` plain-text cues |
-| `lib/widgets/tizen_subtitle_overlay.dart` | Flutter overlay rendering AVPlay `SubtitlesInfo` (text + PNG bitmap) and external sidecars with live Plezy subtitle styling |
-| `lib/services/tizen_playback_profile.dart` | QE65S90F Direct Play capability profile, `TizenPlaybackMode`, `TizenTranscodeProtocol` (`dash` default) |
-| `test/mpv/player_tizen_test.dart` | Unit tests for `PlayerTizen` state, track selection, subtitles, Watch Together sync, and errors |
+| `lib/widgets/tizen_subtitle_overlay.dart` | Flutter overlay rendering embedded text captions and external sidecars with live Plezy subtitle styling |
+| `lib/services/tizen_playback_profile.dart` | QE65S90F Direct Play capability profile, `TizenPlaybackMode`, `TizenTranscodeProtocol` (`hls` default) |
+| `test/mpv/player_tizen_test.dart` | Unit tests for `PlayerTizen` state, track selection, subtitles, Watch Together sync, timeout, surface layout, and errors |
 | `test/services/tizen_subtitle_parser_test.dart` | Unit tests for SRT/VTT/ASS parsing and overlap cue lookup |
 | `test/services/tizen_playback_profile_test.dart` | Unit tests for S90F video/container/DV/audio/subtitle evaluation |
 | `test/focus/transport_keys_test.dart` | Unit tests for media transport, stop, channel, and `XF86Exit` keys |
@@ -48,7 +48,7 @@ The port keeps upstream Plezy diffs surgical so upstream updates stay straightfo
 
 | Path | Change |
 |---|---|
-| `pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml` | Add `video_player_avplay` + 7 `*_tizen` plugins; exclude `tizen/**` from analyzer |
+| `pubspec.yaml`, `pubspec.lock`, `analysis_options.yaml` | Add `video_player_videohole` + 7 `*_tizen` plugins; exclude `tizen/**` from analyzer |
 | `lib/utils/platform_detector.dart` | `PlatformDetector.isTizen()` (`TIZEN_BUILD` dart-define or `TIZEN_API_VERSION` env var); forces `isTV() == true`, `isDesktopOS() == false`, `supportsExternalPlayers() == false`, `supportsAudioPassthrough() == false`, `supportsPictureInPicture() == false` |
 | `lib/database/app_database.dart` | Guard `migrateLegacyDesktopDatabase` on Tizen; document `sqlite3 3.5.0` build-hook contract |
 | `lib/main.dart` | Guard `_sentryNativeDatabasePath`, skip `DownloadStorageService` and `TrackerCoordinator` init on Tizen |
@@ -58,8 +58,8 @@ The port keeps upstream Plezy diffs surgical so upstream updates stay straightfo
 | `lib/screens/video_player/tv_background_suspend_policy.dart`, `lib/screens/video_player/parts/lifecycle.dart`, `lib/screens/video_player/media_controls_screen_controller.dart` | Extend TV background suspend/resume policy to Tizen |
 | `lib/widgets/video_controls/widgets/performance_overlay/performance_stats.dart` | Label `'AVPlay'` in performance overlay |
 | `lib/services/settings_service.dart`, `lib/screens/settings/playback_settings_screen.dart`, `lib/i18n/**` | Add `tizenPlaybackMode` and `tizenBurnComplexSubtitles` prefs, Settings tiles, and localized strings (23 locales synced) |
-| `lib/services/plex_client.dart` | Support MPEG-DASH transcode (`start.mpd`, `protocol=dash`) on Tizen, gate burn-in on `tizenDecision.burnSubtitle`, and ensure direct-play URLs include `?X-Plex-Token=` (idempotent guard) |
-| `lib/screens/video_player/parts/errors.dart`, `lib/screens/video_player_screen.dart` | Automatic decode-error fallback latch (`_tizenDecodeFallbackUsed`) on `PlayerError.decodeFailed`; guard `hdr-enabled`; channel/stop/exit key handling |
+| `lib/services/plex_client.dart` | Support HLS (default) and optional MPEG-DASH (`start.mpd`, `protocol=dash`) transcode on Tizen, gate burn-in on `tizenDecision.burnSubtitle`, and ensure direct-play URLs include `?X-Plex-Token=` (idempotent guard) |
+| `lib/screens/video_player/parts/errors.dart`, `lib/screens/video_player_screen.dart` | Automatic decode-error fallback latch (`_tizenDecodeFallbackUsed`) on `PlayerError.decodeFailed` with preserved error details (`_tizenDecodeFallbackError`); guard `hdr-enabled`; channel/stop/exit key handling |
 | `lib/focus/transport_keys.dart`, `lib/focus/key_event_utils.dart`, `lib/focus/dpad_navigator.dart` | Add `isMediaStopKey`, `classifyChannelKey`, `isTizenExitKey`; down-only `XF86Back` handling for `backkey_handled_` |
 | `lib/screens/libraries/tabs/library_browse_tab.dart` | Channel Up/Down & Page Up/Down library scrolling (`±0.8 × viewportDimension`) |
 | `lib/screens/main_screen.dart` | Root Back / `XF86Exit` confirmation dialog calling `AppExitService.requestExit()` |
@@ -85,23 +85,21 @@ The port keeps upstream Plezy diffs surgical so upstream updates stay straightfo
 
 ---
 
-## 4. Video Backend (`video_player_avplay` `0.8.24`)
+## 4. Video Backend (`video_player_videohole` `0.6.3`)
 
-Key implementation constraints verified directly against `video_player_avplay 0.8.24`:
+`video_player_videohole` uses Tizen's public CAPI MediaPlayer (`libcapi-media-player.so.0`) with a hardware videohole overlay (`PLAYER_DISPLAY_TYPE_OVERLAY`) instead of `video_player_avplay`'s private `PlusPlayer` GStreamer stack:
 
-- **Separate platform-interface import:** `package:video_player_avplay/video_player.dart` does **not** re-export `StreamingPropertyType`, `DisplayMode`, `VideoFormat`, `DurationRange`, `SubtitlesInfo`, `VideoEventType`, or `VideoPlayerOptions`. Import `package:video_player_avplay/video_player_platform_interface.dart` alongside it.
-- **No `.networkUrl()` constructor:** Use `VideoPlayerController.network(dataSource, ...)`. `VideoPlayerValue.duration` is `DurationRange` (use `.end`), `value.captions` is `Captions`, `value.buffered` is `int`, and `videoTracks` / `audioTracks` / `textTracks` are async getters on the controller.
-- **`httpHeaders` is ignored in native C++ (`plus_player.cc`):** `httpHeaders` is never read by `PlusPlayer` or `MediaPlayer`. `PlayerTizen.buildStreamingProperties` forwards `Cookie` / `User-Agent` via `StreamingPropertyType`, and `PlexClient` passes `X-Plex-Token` via URL query string (`?X-Plex-Token=...`).
-- **4K UHD selection (`ADAPTIVE_INFO`):** Samsung deprecated `SET_MODE_4K` on retail TVs in Tizen 5.0. `PlayerTizen.buildStreamingProperties` passes `StreamingPropertyType.adaptiveInfo: 'FIXED_MAX_RESOLUTION=3840X2160'`.
+- **Why not `video_player_avplay`:** Under a Samsung Public developer certificate, `PlusPlayer` fails to prepare clear Direct Play MP4/MKV and HLS streams (`libclearkey.so.0: Operation not permitted`, `flutter-tizen/plugins#1206`) and hangs silently for 30 s because `OnPrepareDone(false)` never emits an error event.
+- **Public-cert compatible:** Non-DRM MP4/MKV Direct Play, HLS (default), and MPEG-DASH all play without a Partner certificate while keeping hardware overlay decoding for 4K/HDR content and omitting the 18 PlusPlayer/GStreamer `.so` files and per-OS `api-version` binary lock.
+- **Separate platform-interface import:** Import `package:video_player_videohole/video_player_platform_interface.dart` alongside `package:video_player_videohole/video_player.dart` for `VideoFormat`, `DurationRange`, and `VideoPlayerOptions`.
+- **No `.networkUrl()` constructor:** Use `VideoPlayerController.network(dataSource, ...)`. `VideoPlayerValue.duration` is `DurationRange` (use `.end`), `value.caption` is a singular `Caption`, `value.buffered` is `int`, and `videoTracks` / `audioTracks` / `textTracks` are async getters returning `Track` subclasses without `mimetype`.
+- **HTTP headers (`media_player.cc`):** `video_player_videohole` reads only exact-case `"Cookie"` and `"User-Agent"` keys from `httpHeaders`. `PlayerTizen.buildHttpHeaders` canonicalizes those keys, and `PlexClient` keeps `X-Plex-Token` in the URL query string (`?X-Plex-Token=...`).
+- **Layout & `boxFitMode`:** `video_player_videohole` sizes the overlay from the `VideoPlayer` widget's `RenderBox` bounds (`PLAYER_DISPLAY_MODE_DST_ROI`). `PlayerTizen.buildVideoSurface()` listens to a `_surfaceRevision` notifier and applies contain/cover/fill sizing using `AspectRatio` and `LayoutBuilder` + `OverflowBox` (never `FittedBox`, which hides scaled dimensions from `RenderBox.size`).
+- **Initialize timeout & error reporting:** `PlayerTizen.open()` wraps `backend.initialize()` in a 20 s timeout and emits `PlayerError.decodeFailed` with diagnostic details on failure or timeout.
 - **Control limitations:**
-  - `seekTo()` only works at playback speed `1.0` and snaps to the nearest keyframe (`PlayerTizen.seek` temporarily resets speed to `1.0` when `rate != 1.0`, then restores it).
-  - `setLooping()` is a silent no-op for network streams (`PlusPlayer`).
-  - `setPlaybackSpeed()` fails within the final 3 seconds of a video.
-  - `initialize()` throws if `deviceInfo.platformVersion == '10.0'` and `tizen.apiVersion != '10.0'`.
-- **HLS Partner-certificate restriction vs. MPEG-DASH default:**
-  - Per `flutter-tizen/plugins#1206` (PR `#1227`, `video_player_avplay 0.8.24` README), Samsung confirmed **even clear (non-DRM) HLS playback requires a Partner-level Samsung certificate** (`libgsthls.so` → `libclearkey.so.0: Operation not permitted` under Public certs).
-  - **MPEG-DASH (`VideoFormat.dash`) works under Public developer certificates**, so `defaultTizenTranscodeProtocol()` in `lib/services/tizen_playback_profile.dart` defaults to `TizenTranscodeProtocol.dash` (`protocol=dash`, `start.mpd`).
-  - For Partner-signed builds, pass `--transcode-protocol hls` to `scripts/tizen/build_tpk.sh` (which sets `--dart-define=TIZEN_TRANSCODE_PROTOCOL=hls`).
+  - `seekTo()` temporarily resets speed to `1.0` when `rate != 1.0`, then restores it.
+  - `setPlaybackSpeed()` may be rejected within the final 3 seconds of a video.
+- **Transcode protocol default (HLS):** `defaultTizenTranscodeProtocol()` in `lib/services/tizen_playback_profile.dart` defaults to `TizenTranscodeProtocol.hls`. Pass `--transcode-protocol dash` to `scripts/tizen/build_tpk.sh` (which sets `--dart-define=TIZEN_TRANSCODE_PROTOCOL=dash`) to request MPEG-DASH instead.
 
 ---
 
@@ -109,20 +107,20 @@ Key implementation constraints verified directly against `video_player_avplay 0.
 
 Evaluated in `lib/services/tizen_playback_profile.dart` (`TizenPlaybackProfile.evaluate`):
 
-| Dimension | Direct Play | Transcoded (Default: MPEG-DASH) |
+| Dimension | Direct Play | Transcoded (Default: HLS) |
 |---|---|---|
 | **Video Codecs** | `h264`/`avc`/`avc1`, `h265`/`hevc`/`hev1`/`hvc1`, `av1`/`av01`, `vp9`/`vp09` | Any other non-empty codec |
 | **Containers** | `mkv`, `matroska`, `mp4`, `mov`, `m4v`, `webm`, `ts`, `mpegts`, `avi`, `mpg`, `mpeg`, `vob`, `ps`, `3gp`, `flv`, `asf` | Unknown/exotic containers |
 | **HEVC Container Rule** (Samsung 2025 spec) | `mkv`, `matroska`, `mp4`, `ts`, `mpegts` only | HEVC inside `mov`, `avi`, `webm`, `flv`, etc. |
 | **HDR / Dolby Vision** | `HDR10`, `HDR10+`, `HLG`; DV **Profile 7 / 8** (HDR10 base layer) | DV **Profile 5** (no HDR10 base layer; Samsung TVs lack Dolby Vision) |
 | **Audio Codecs** | `aac`, `ac3`, `eac3`/`ec3`/`eac3joc`/`ec3joc` (Atmos via DD+), `flac`, `opus`, `mp3`, `pcm`/`lpcm`/`pcm_s16le`/`pcm_s24le`/`pcm_s32le`/`pcm_f32le`, `vorbis` | `dts`, `dca`, `dtshd`, `dtsx`, `truehd`, `mlp`, `mlpa`, `wma*`, `amr*`, `qcelp`, or any unknown codec |
-| **Subtitles** | External sidecars (`.srt`, `.vtt`, `.ass`) and embedded text/bitmap rendered by `TizenSubtitleOverlay` | Embedded `ass`/`ssa` or image (`PGS`, etc.) **only when** *"Burn in complex subtitles (ASS/PGS)"* is enabled in Settings |
+| **Subtitles** | External sidecars (`.srt`, `.vtt`, `.ass`) and embedded text rendered by `TizenSubtitleOverlay` | Embedded `ass`/`ssa` or image (`PGS`, etc.) **only when** *"Burn in complex subtitles (ASS/PGS)"* is enabled in Settings |
 
 **Settings overrides** (`Settings > Video Playback`, device-local and registered in `_resetOnlyPrefs`):
 - **Playback Mode (`tizen_playback_mode`):** `Auto (S90F Profile)` (default) / `Force Direct Play` / `Force Transcode`
 - **Burn in complex subtitles (ASS/PGS) (`tizen_burn_complex_subtitles`):** `false` (default)
 
-**AVPlay decode-error fallback:** When `PlayerTizen` emits `PlayerError.decodeFailed` (`'decode-failed'`), `lib/screens/video_player/parts/errors.dart` automatically retries once via server transcode (per-item latch `_tizenDecodeFallbackUsed`), unless playing live/offline, already transcoding, or set to `Force Direct Play`.
+**Tizen decode-error fallback:** When `PlayerTizen` emits `PlayerError.decodeFailed` (`'decode-failed'`), `lib/screens/video_player/parts/errors.dart` automatically retries once via server transcode (per-item latch `_tizenDecodeFallbackUsed`), unless playing live/offline, already transcoding, or set to `Force Direct Play`. If the retry also fails, the fallback error detail (or original error) is surfaced on screen instead of being discarded.
 
 ---
 
@@ -151,11 +149,11 @@ All 7 companion `*_tizen` plugins are **non-endorsed** (`Endorsed = No`) and mus
 
 | Package | Constraint | Notes |
 |---|---|---|
-| `video_player_avplay` | `^0.8.24` | Tizen 10.0 PlusPlayer under `tizen/lib/armel/10.0/` |
+| `video_player_videohole` | `^0.6.3` | Tizen CAPI MediaPlayer with hardware videohole overlay (`PLAYER_DISPLAY_TYPE_OVERLAY`) |
 | `shared_preferences_tizen` | `^2.3.5` | Preferences storage |
 | `path_provider_tizen` | `^2.3.3` | App directories |
 | `connectivity_plus_tizen` | `^1.3.3` | **Warning:** Upstream README notes incorrect connection status on TV; no VPN/multi-connection/satellite support |
-| `device_info_plus_tizen` | `^1.4.3` | Used by `video_player_avplay` API version check |
+| `device_info_plus_tizen` | `^1.4.3` | Device info plugin |
 | `package_info_plus_tizen` | `^1.1.2` | **Pinned:** `1.2.0+` requires `package_info_plus_platform_interface ^4.1.0`, while `package_info_plus ^9.0.0` requires `^3.2.1` |
 | `wakelock_plus_tizen` | `^2.0.0` | **Pinned:** `2.1.x+` requires `wakelock_plus_platform_interface ^1.5.0+`, while vendored `packages/wakelock_plus` pins `1.4.0` |
 | `url_launcher_tizen` | `^2.1.9` | Requires `http://tizen.org/privilege/appmanager.launch` |
