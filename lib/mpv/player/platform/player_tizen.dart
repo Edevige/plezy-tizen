@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
@@ -188,7 +189,18 @@ class VideoholeVideoBackend implements TizenVideoBackend {
   final videohole.VideoPlayerController _controller;
 
   @override
-  Future<void> initialize() => _controller.initialize();
+  Future<void> initialize() {
+    try {
+      if (!ffi.DynamicLibrary.process().providesSymbol('ffi_initialize')) {
+        appLogger.w(
+          'PlayerTizen: ffi_initialize is not visible in RTLD_DEFAULT; video_player_videohole FFI load may fail',
+        );
+      }
+    } catch (_) {
+      // Best-effort diagnostic check only.
+    }
+    return _controller.initialize();
+  }
 
   @override
   void addListener(VoidCallback listener) => _controller.addListener(listener);
@@ -325,10 +337,12 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
     TizenBackendFactory? backendFactory,
     TizenSubtitleFetcher? subtitleFetcher,
     Duration initializeTimeout = const Duration(seconds: 20),
+    Duration disposeTimeout = const Duration(seconds: 2),
   }) : _isAudioStub = false,
        _backendFactory = backendFactory ?? _defaultBackendFactory,
        _subtitleFetcher = subtitleFetcher ?? _defaultSubtitleFetcher,
-       _initializeTimeout = initializeTimeout;
+       _initializeTimeout = initializeTimeout,
+       _disposeTimeout = disposeTimeout;
 
   /// Safe no-op audio player stub for Tizen v1 (Music/audio-only playback is
   /// disabled on Tizen).
@@ -338,7 +352,8 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
     : _isAudioStub = true,
       _backendFactory = _defaultBackendFactory,
       _subtitleFetcher = _defaultSubtitleFetcher,
-      _initializeTimeout = const Duration(seconds: 20);
+      _initializeTimeout = const Duration(seconds: 20),
+      _disposeTimeout = const Duration(seconds: 2);
 
   static TizenVideoBackend _defaultBackendFactory({
     required String url,
@@ -410,6 +425,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   final TizenBackendFactory _backendFactory;
   final TizenSubtitleFetcher _subtitleFetcher;
   final Duration _initializeTimeout;
+  final Duration _disposeTimeout;
 
   late final PlayerStreams _streams = createStreams();
   PlayerState _state = const PlayerState();
@@ -610,6 +626,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
 
     final formatHint = detectVideoFormat(media.uri);
     final httpHeaders = buildHttpHeaders(_mediaHeaders);
+    appLogger.i('PlayerTizen: opening media (formatHint=${formatHint?.name ?? "direct"}, isLive=$isLive)');
     final backend = _backendFactory(url: media.uri, formatHint: formatHint, httpHeaders: httpHeaders);
     _backend = backend;
     backend.addListener(_onBackendChanged);
@@ -621,11 +638,13 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
         await _disposeBackendInstance(backend);
         return;
       }
-      await _disposeCurrentBackend();
+      _backend = null;
+      _notifySurfaceChanged();
       _updateState(_state.copyWith(buffering: false));
       bufferingController.add(false);
       _emitDecodeError('Tizen player initialization failed: $e');
       fileLoadFailedController.add(null);
+      await _disposeBackendInstance(backend);
       return;
     }
 
@@ -637,11 +656,13 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
     final snap = backend.snapshot;
     if (snap.errorDescription != null) {
       final errMsg = snap.errorDescription!;
-      await _disposeCurrentBackend();
+      _backend = null;
+      _notifySurfaceChanged();
       _updateState(_state.copyWith(buffering: false));
       bufferingController.add(false);
       _emitDecodeError(errMsg);
       fileLoadFailedController.add(null);
+      await _disposeBackendInstance(backend);
       return;
     }
 
@@ -653,6 +674,13 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
 
     await _refreshTracks(backend, generation);
     if (_disposed || generation != _openGeneration) return;
+
+    appLogger.i(
+      'PlayerTizen: initialized (${snap.width}x${snap.height}, '
+      'duration=${resolvedDuration.inSeconds}s, '
+      'audioTracks=${_nativeAudioTracks.length}, '
+      'textTracks=${_nativeTextTracks.length})',
+    );
 
     _updateState(
       _state.copyWith(
@@ -1310,7 +1338,7 @@ class PlayerTizen with PlayerStreamControllersMixin implements Player {
   Future<void> _disposeBackendInstance(TizenVideoBackend backend) async {
     backend.removeListener(_onBackendChanged);
     try {
-      await backend.dispose();
+      await backend.dispose().timeout(_disposeTimeout);
     } catch (e) {
       appLogger.w('PlayerTizen: backend dispose error: $e');
     }

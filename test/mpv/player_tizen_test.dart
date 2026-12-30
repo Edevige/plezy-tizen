@@ -29,6 +29,7 @@ class _FakeTizenVideoBackend implements TizenVideoBackend {
   bool rejectSpeedOnRestore = false;
   bool initialized = false;
   bool disposed = false;
+  bool hangDispose = false;
   int playCalls = 0;
   int pauseCalls = 0;
   final List<Duration> seeks = [];
@@ -160,6 +161,9 @@ class _FakeTizenVideoBackend implements TizenVideoBackend {
 
   @override
   Future<void> dispose() async {
+    if (hangDispose) {
+      return Completer<void>().future;
+    }
     disposed = true;
     _listeners.clear();
   }
@@ -903,6 +907,58 @@ Cached cue
       await player.setProperty('sub-visibility', 'yes');
       expect(fetchCount, 1);
       expect(player.subtitlePayload.value?.textLines, ['Cached cue']);
+    });
+
+    test(
+      'open() emits error and fileLoadFailed without deadlocking when initialize throws and dispose hangs',
+      () async {
+        late _FakeTizenVideoBackend backend;
+        final errors = <PlayerError>[];
+        var fileLoadFailedCount = 0;
+
+        final player = PlayerTizen(
+          disposeTimeout: const Duration(milliseconds: 25),
+          backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+            backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+              ..initializeError = Exception('FFI_LIBRARY_LOAD_FAILED')
+              ..hangDispose = true;
+            return backend;
+          },
+        );
+        addTearDown(player.dispose);
+        final errSub = player.streams.error.listen(errors.add);
+        final failSub = player.streams.fileLoadFailed.listen((_) => fileLoadFailedCount++);
+        addTearDown(errSub.cancel);
+        addTearDown(failSub.cancel);
+
+        await player.open(const Media('https://plex.local/movie.mkv')).timeout(const Duration(seconds: 2));
+        await Future<void>.delayed(Duration.zero);
+
+        expect(errors, hasLength(1));
+        expect(errors.single.cause, PlayerError.decodeFailed);
+        expect(errors.single.message, contains('FFI_LIBRARY_LOAD_FAILED'));
+        expect(fileLoadFailedCount, 1);
+        expect(player.state.buffering, isFalse);
+        expect(backend.listenerCount, 0);
+      },
+    );
+
+    test('dispose() completes within disposeTimeout when backend dispose hangs', () async {
+      late _FakeTizenVideoBackend backend;
+      final player = PlayerTizen(
+        disposeTimeout: const Duration(milliseconds: 25),
+        backendFactory: ({required url, formatHint, httpHeaders = const {}}) {
+          backend = _FakeTizenVideoBackend(url: url, formatHint: formatHint, httpHeaders: httpHeaders)
+            ..hangDispose = true;
+          return backend;
+        },
+      );
+
+      await player.open(const Media('https://plex.local/movie.mkv'));
+      await player.dispose().timeout(const Duration(seconds: 2));
+
+      expect(player.disposed, isTrue);
+      expect(backend.listenerCount, 0);
     });
   });
 }
