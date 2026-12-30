@@ -94,8 +94,60 @@ if [[ "$RUN_PUB_GET" -eq 1 ]]; then
   flutter-tizen pub get
 fi
 
+PUBSPEC_PATH="$ROOT_DIR/pubspec.yaml"
+PUBSPEC_BACKUP=""
+cleanup_pubspec() {
+  if [[ -n "$PUBSPEC_BACKUP" && -f "$PUBSPEC_BACKUP" ]]; then
+    cat "$PUBSPEC_BACKUP" > "$PUBSPEC_PATH"
+    rm -f "$PUBSPEC_BACKUP"
+  fi
+}
+
+PUBSPEC_BACKUP="$(mktemp)"
+cp "$PUBSPEC_PATH" "$PUBSPEC_BACKUP"
+trap cleanup_pubspec EXIT
+
+echo "==> Temporarily configuring sqlite3 build hook to use system /usr/lib/libsqlite3.so.0"
+python3 - "$PUBSPEC_PATH" <<'PY'
+import pathlib
+import re
+import sys
+
+pubspec_path = pathlib.Path(sys.argv[1])
+content = pubspec_path.read_text(encoding="utf-8")
+
+if re.search(r"^hooks\s*:", content, flags=re.MULTILINE):
+    print(
+        "ERROR: pubspec.yaml already defines a top-level 'hooks:' section; "
+        "refusing to append a duplicate key for the Tizen sqlite3 override.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+if content and not content.endswith("\n"):
+    content += "\n"
+
+content += (
+    "\n"
+    "hooks:\n"
+    "  user_defines:\n"
+    "    sqlite3:\n"
+    "      source: system\n"
+    "      name_linux: /usr/lib/libsqlite3.so.0\n"
+)
+pubspec_path.write_text(content, encoding="utf-8")
+PY
+
+if [[ -d "$ROOT_DIR/.dart_tool/flutter_build" ]]; then
+  echo "==> Clearing stale native asset hook caches"
+  find "$ROOT_DIR/.dart_tool/flutter_build" -maxdepth 2 \
+    \( -name 'build_hooks_result.json' -o -name 'link_hooks_result.json' -o -name 'native_assets.json' -o -name 'native_assets' \) \
+    -exec rm -rf {} +
+fi
+
 BUILD_ARGS=(
   build tpk
+  --no-pub
   --device-profile tv
   --target-arch arm
   "$BUILD_MODE"
@@ -129,6 +181,53 @@ if [[ -z "$TPK_PATH" || ! -f "$TPK_PATH" ]]; then
   echo "ERROR: No .tpk artifact found under $TPK_DIR" >&2
   exit 1
 fi
+
+python3 - "$TPK_PATH" <<'PY'
+import json
+import sys
+import zipfile
+
+tpk_path = sys.argv[1]
+manifest_entry = "res/flutter_assets/NativeAssetsManifest.json"
+asset_key = "package:sqlite3/src/ffi/libsqlite3.g.dart"
+expected = ["system", "/usr/lib/libsqlite3.so.0"]
+
+with zipfile.ZipFile(tpk_path) as zf:
+    names = zf.namelist()
+    if "lib/libsqlite3.so" in names:
+        print(
+            f"ERROR: {tpk_path} unexpectedly bundles lib/libsqlite3.so "
+            "(expected system /usr/lib/libsqlite3.so.0).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if manifest_entry not in names:
+        print(
+            f"ERROR: {tpk_path} is missing {manifest_entry}.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    manifest = json.loads(zf.read(manifest_entry).decode("utf-8"))
+
+actual = (
+    manifest.get("native-assets", {})
+    .get("linux_arm", {})
+    .get(asset_key)
+)
+if actual != expected:
+    print(
+        f"ERROR: Unexpected native asset mapping for {asset_key} in {manifest_entry}: "
+        f"got {actual!r}, expected {expected!r}.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+print(
+    f"==> Verified {tpk_path}: omits lib/libsqlite3.so and maps {asset_key} -> {expected}"
+)
+PY
 
 TPK_SIZE="$(du -h "$TPK_PATH" | cut -f1)"
 echo "==> Built TPK: $TPK_PATH ($TPK_SIZE)"
